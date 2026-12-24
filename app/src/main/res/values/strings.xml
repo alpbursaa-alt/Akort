@@ -122,6 +122,30 @@
     <string name="settings_reset">Varsayılana Dön</string>
     <string name="settings_mic_error">Mikrofon başlatılamadı. Başka bir uygulama mikrofonu kullanıyor olabilir.</string>
 
+    <!-- Turkish Makam Recognition -->
+    <string name="makam_card_title">Makam Analizi</string>
+    <string name="makam_waiting_hint">Makam tahmini için birkaç farklı nota söyleyin (%1$d/3)</string>
+    <string name="makam_name_suffix">%1$s Makamı</string>
+    <string name="makam_karar_badge">Karar: %1$s</string>
+    <string name="makam_guclu_badge">Güçlü: %1$s</string>
+    <string name="makam_confidence_format">%%%1$d uyum</string>
+    <string name="makam_scale_label">8 Seslik Dizi</string>
+    <string name="makam_alternative_format">Alternatif: %1$s · %2$s (%%%3$d)</string>
+    <string name="makam_legend_karar">Karar</string>
+    <string name="makam_legend_guclu">Güçlü</string>
+    <string name="makam_legend_scale">Perde</string>
+
+    <string name="makam_rast">Rast</string>
+    <string name="makam_hicaz">Hicaz</string>
+    <string name="makam_ussak">Uşşak</string>
+    <string name="makam_kurdi">Kürdî</string>
+    <string name="makam_nihavend">Nihavend</string>
+    <string name="makam_buselik">Bûselik</string>
+    <string name="makam_huseyni">Hüseynî</string>
+    <string name="makam_saba">Sabâ</string>
+    <string name="makam_huzzam">Hüzzam</string>
+    <string name="makam_segah">Segâh</string>
+
     <!-- Content descriptions -->
     <string name="cd_play_string_tone">%1$s referans sesini çal</string>
     <string name="cd_tuner_gauge">Analog akort kadranı, sapma %1$d sent</string>

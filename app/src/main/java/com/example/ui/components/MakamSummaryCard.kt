@@ -1,0 +1,306 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.audio.MakamEstimation
+import com.example.audio.TurkishMakams
+import com.example.ui.theme.AkortTheme
+import com.example.ui.theme.JetBrainsMonoFontFamily
+
+@Composable
+fun MakamSummaryCard(
+    estimation: MakamEstimation,
+    modifier: Modifier = Modifier,
+) {
+    val studio = AkortTheme.studio
+    val borderColor = if (estimation.isReady && estimation.confidencePercent >= 70) {
+        studio.inTune.copy(alpha = 0.45f)
+    } else if (estimation.isReady) {
+        studio.infoAccent.copy(alpha = 0.4f)
+    } else {
+        studio.borderSubtle
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = studio.surfaceCard,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
+            .testTag("makam_summary_card"),
+    ) {
+        AnimatedContent(
+            targetState = estimation.isReady,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "makam_card_content",
+        ) { isReady ->
+            if (!isReady || estimation.makam == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(studio.infoAccentDim, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = studio.infoAccent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.makam_card_title),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.makam_waiting_hint,
+                                estimation.uniqueNotesHeard.coerceIn(0, 3),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = studio.textMuted,
+                        )
+                    }
+                }
+            } else {
+                val makam = estimation.makam
+                val makamName = stringResource(makam.nameRes)
+                val kararLabel = estimation.scaleLabels.firstOrNull()
+                    ?: TurkishMakams.turkishLabelForPitchClass(estimation.kararPitchClass, makam, 0)
+                val gucluIndex = makam.intervals.indexOf(makam.gucluOffset).coerceAtLeast(0)
+                val gucluLabel = estimation.scaleLabels.getOrNull(gucluIndex) ?: ""
+                val badgeColor = if (estimation.confidencePercent >= 70) studio.inTune else studio.infoAccent
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Header: Makam name + confidence badge
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .background(badgeColor.copy(alpha = 0.16f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = badgeColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.makam_name_suffix, makamName),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.testTag("makam_name_text"),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.makam_karar_badge, kararLabel),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = studio.inTune,
+                                    )
+                                    if (gucluLabel.isNotEmpty()) {
+                                        Text(
+                                            text = "·  " + stringResource(R.string.makam_guclu_badge, gucluLabel),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = studio.nearTune,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = CircleShape,
+                            color = badgeColor.copy(alpha = 0.16f),
+                            modifier = Modifier.border(1.dp, badgeColor.copy(alpha = 0.5f), CircleShape),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.makam_confidence_format, estimation.confidencePercent),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = badgeColor,
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .testTag("makam_confidence_badge"),
+                            )
+                        }
+                    }
+
+                    // 8-note scale strip (Karar -> Octave Karar) with compact chart guide legend
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.makam_scale_label),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = studio.textMuted,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MakamLegendDot(color = studio.inTune, label = stringResource(R.string.makam_legend_karar))
+                                MakamLegendDot(color = studio.nearTune, label = stringResource(R.string.makam_legend_guclu))
+                                MakamLegendDot(color = studio.infoAccent, label = stringResource(R.string.makam_legend_scale))
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            estimation.scaleLabels.forEachIndexed { idx, label ->
+                                val isKarar = idx == 0 || idx == estimation.scaleLabels.lastIndex
+                                val isGuclu = idx == gucluIndex
+                                val heard = estimation.heardDegreeFlags.getOrElse(idx) { false }
+
+                                val chipBg = when {
+                                    isKarar -> studio.inTuneDim
+                                    isGuclu -> studio.nearTune.copy(alpha = 0.16f)
+                                    heard -> studio.infoAccentDim
+                                    else -> studio.surfaceElevated.copy(alpha = 0.55f)
+                                }
+                                val chipBorder = when {
+                                    isKarar -> studio.inTune.copy(alpha = 0.72f)
+                                    isGuclu -> studio.nearTune.copy(alpha = 0.65f)
+                                    heard -> studio.infoAccent.copy(alpha = 0.55f)
+                                    else -> studio.borderSubtle
+                                }
+                                val textColor = when {
+                                    isKarar -> studio.inTune
+                                    isGuclu -> studio.nearTune
+                                    heard -> MaterialTheme.colorScheme.onBackground
+                                    else -> studio.textMuted
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .background(chipBg, RoundedCornerShape(8.dp))
+                                        .border(1.dp, chipBorder, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = if (isKarar || isGuclu || heard) FontWeight.Bold else FontWeight.Normal,
+                                        ),
+                                        color = textColor,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Alternative close makam hint
+                    estimation.alternative?.let { alt ->
+                        Spacer(modifier = Modifier.height(1.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.makam_alternative_format,
+                                alt.kararLabel,
+                                stringResource(alt.makam.nameRes),
+                                alt.confidencePercent,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = studio.textMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MakamLegendDot(
+    color: Color,
+    label: String,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(color, CircleShape),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+

@@ -15,6 +15,8 @@ import com.example.audio.PitchHistoryPoint
 import com.example.audio.SecondNoteBucket
 import com.example.audio.StringTarget
 import com.example.audio.ToneGeneratorEngine
+import com.example.audio.MakamEstimation
+import com.example.audio.TurkishMakamAnalyzer
 import com.example.audio.VocalNoteSnapper
 import com.example.audio.VocalSessionTimeline
 import com.example.audio.VocalSnapStrength
@@ -64,6 +66,7 @@ data class TunerUiState(
     val lowestNote: NoteInfo? = null,
     val highestNote: NoteInfo? = null,
     val lastDetectedNote: NoteInfo? = null,
+    val makamEstimation: MakamEstimation = MakamEstimation(),
     // Tone generator
     val toneOctave: Int = 4,
     val isToneContinuous: Boolean = true,
@@ -95,6 +98,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
     private val audioEngine = AudioInputEngine()
     private val toneEngine = ToneGeneratorEngine()
     private val vocalSnapper = VocalNoteSnapper()
+    private val makamAnalyzer = TurkishMakamAnalyzer()
 
     private val _uiState = MutableStateFlow(TunerUiState())
     val uiState: StateFlow<TunerUiState> = _uiState.asStateFlow()
@@ -104,6 +108,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
     private var sessionOriginMs: Long = 0L
     private var isAppInForeground: Boolean = false
     private var lastBucketRecomputeMs: Long = 0L
+    private var lastMakamRecomputeMs: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -232,7 +237,18 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
             seconds <= 30 -> 30
             else -> 60
         }
-        _uiState.update { it.copy(graphWindowSeconds = clamped) }
+        makamAnalyzer.reset()
+        _uiState.update { state ->
+            state.copy(
+                graphWindowSeconds = clamped,
+                makamEstimation = makamAnalyzer.analyze(
+                    points = state.pitchHistory,
+                    a4Hz = state.preferences.a4Hz.toFloat(),
+                    windowSeconds = clamped,
+                    sessionElapsedSec = state.sessionElapsedSec,
+                ),
+            )
+        }
     }
 
     fun selectInspectTime(elapsedSec: Float) {
@@ -244,9 +260,21 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 state.graphWindowSeconds
             }
+            val nextMakam = if (nextWindow != state.graphWindowSeconds) {
+                makamAnalyzer.reset()
+                makamAnalyzer.analyze(
+                    points = state.pitchHistory,
+                    a4Hz = state.preferences.a4Hz.toFloat(),
+                    windowSeconds = nextWindow,
+                    sessionElapsedSec = state.sessionElapsedSec,
+                )
+            } else {
+                state.makamEstimation
+            }
             state.copy(
                 selectedTimestampSec = elapsedSec,
                 graphWindowSeconds = nextWindow,
+                makamEstimation = nextMakam,
             )
         }
     }
@@ -258,7 +286,9 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
     fun clearGraphHistory() {
         sessionOriginMs = 0L
         lastBucketRecomputeMs = 0L
+        lastMakamRecomputeMs = 0L
         vocalSnapper.reset()
+        makamAnalyzer.reset()
         _uiState.update {
             it.copy(
                 sessionElapsedSec = 0f,
@@ -268,6 +298,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                 lowestNote = null,
                 highestNote = null,
                 lastDetectedNote = null,
+                makamEstimation = MakamEstimation(),
             )
         }
     }
@@ -356,7 +387,17 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateA4Hz(a4Hz: Int) {
         val clamped = a4Hz.coerceIn(MusicTheory.MIN_A4_HZ, MusicTheory.MAX_A4_HZ)
-        _uiState.update { it.copy(preferences = it.preferences.copy(a4Hz = clamped)) }
+        _uiState.update { state ->
+            state.copy(
+                preferences = state.preferences.copy(a4Hz = clamped),
+                makamEstimation = makamAnalyzer.analyze(
+                    points = state.pitchHistory,
+                    a4Hz = clamped.toFloat(),
+                    windowSeconds = state.graphWindowSeconds,
+                    sessionElapsedSec = state.sessionElapsedSec,
+                ),
+            )
+        }
         viewModelScope.launch { preferencesRepo.setA4Hz(clamped) }
     }
 
@@ -520,6 +561,10 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
             if (shouldRecomputeBuckets) {
                 lastBucketRecomputeMs = timestampMs
             }
+            val shouldRecomputeMakam = (timestampMs - lastMakamRecomputeMs) >= 400L
+            if (shouldRecomputeMakam) {
+                lastMakamRecomputeMs = timestampMs
+            }
 
             _uiState.update { current ->
                 val updatedHistory = if (!current.isGraphPaused) {
@@ -548,6 +593,17 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                     current.secondBuckets
                 }
 
+                val updatedMakam = if (!current.isGraphPaused && shouldRecomputeMakam) {
+                    makamAnalyzer.analyze(
+                        points = updatedHistory,
+                        a4Hz = a4,
+                        windowSeconds = current.graphWindowSeconds,
+                        sessionElapsedSec = elapsedSec,
+                    )
+                } else {
+                    current.makamEstimation
+                }
+
                 val lowNote = if (!current.isGraphPaused) {
                     if (current.lowestNote == null || detected.note.midiNumber < current.lowestNote.midiNumber) {
                         detected.note
@@ -570,6 +626,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                     lowestNote = lowNote,
                     highestNote = highNote,
                     lastDetectedNote = if (!current.isGraphPaused) detected.note else current.lastDetectedNote,
+                    makamEstimation = updatedMakam,
                 )
             }
         } else {

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.audio.AccuracyBand
+import com.example.audio.MakamEstimation
 import com.example.audio.MusicTheory
 import com.example.audio.NoteInfo
 import com.example.audio.PitchHistoryPoint
@@ -75,6 +76,7 @@ import com.example.audio.SecondNoteBucket
 import com.example.audio.VocalSessionTimeline
 import com.example.ui.TunerUiState
 import com.example.ui.TuningStatus
+import com.example.ui.components.MakamSummaryCard
 import com.example.ui.components.MicrophonePermissionCard
 import com.example.ui.theme.AkortTheme
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -413,6 +415,11 @@ fun VocalGraphScreen(
                     }
                 }
 
+                // Automatic Turkish makam summary card
+                item(key = "makam_summary") {
+                    MakamSummaryCard(estimation = uiState.makamEstimation)
+                }
+
                 // Interactive Time-Note Canvas Chart
                 item(key = "canvas_card") {
                     Box(
@@ -437,6 +444,7 @@ fun VocalGraphScreen(
                                 inspectedPoint = inspected,
                                 toleranceCents = uiState.preferences.toleranceCents,
                                 snapDisplayEnabled = snapEnabled,
+                                makamEstimation = uiState.makamEstimation,
                                 a4Hz = a4Hz,
                                 onScrubSec = onSelectInspectTime,
                                 modifier = Modifier
@@ -617,6 +625,7 @@ private fun LiveTimeNoteCanvas(
     inspectedPoint: PitchHistoryPoint?,
     toleranceCents: Int,
     snapDisplayEnabled: Boolean,
+    makamEstimation: MakamEstimation,
     a4Hz: Float,
     onScrubSec: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -694,24 +703,62 @@ private fun LiveTimeNoteCanvas(
         }
 
         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f), 0f)
+        val gucluDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
         val labelStep = if (midiRange > 16f) 2 else 1
+        val makamReady = makamEstimation.isReady
 
-        // Horizontal semitone grid lines
+        // Horizontal semitone grid lines with Turkish makam degree highlights
         var midi = minMidi.roundToInt()
         while (midi <= maxMidi.roundToInt()) {
             val y = topPad + chartH * (1f - (midi - minMidi) / midiRange)
-            val isOctaveC = ((midi % 12) + 12) % 12 == 0
+            val pitchClass = ((midi % 12) + 12) % 12
+            val isOctaveC = pitchClass == 0
+            val isKarar = makamReady && pitchClass == makamEstimation.kararPitchClass
+            val isGuclu = makamReady && pitchClass == makamEstimation.gucluPitchClass
+            val isMakamDegree = makamReady && pitchClass in makamEstimation.makamPitchClasses
+
+            val lineColor = when {
+                isKarar -> studio.inTune.copy(alpha = 0.72f)
+                isGuclu -> studio.nearTune.copy(alpha = 0.58f)
+                isMakamDegree -> studio.infoAccent.copy(alpha = 0.30f)
+                makamReady -> studio.borderSubtle.copy(alpha = 0.38f)
+                isOctaveC -> studio.borderStrong
+                else -> studio.borderSubtle
+            }
+            val lineWidth = when {
+                isKarar -> 2.8f
+                isGuclu -> 2.2f
+                isMakamDegree -> 1.5f
+                isOctaveC && !makamReady -> 2.2f
+                else -> 1.0f
+            }
+            val effect = when {
+                isKarar -> null
+                isGuclu -> gucluDashEffect
+                isMakamDegree -> dashEffect
+                isOctaveC && !makamReady -> null
+                else -> dashEffect
+            }
+
             drawLine(
-                color = if (isOctaveC) studio.borderStrong else studio.borderSubtle,
+                color = lineColor,
                 start = Offset(leftPad, y),
                 end = Offset(size.width - rightPad, y),
-                strokeWidth = if (isOctaveC) 2.2f else 1.2f,
-                pathEffect = if (isOctaveC) null else dashEffect,
+                strokeWidth = lineWidth,
+                pathEffect = effect,
             )
 
-            if (midi % labelStep == 0 || isOctaveC) {
+            val shouldLabel = midi % labelStep == 0 || isOctaveC || isKarar || isGuclu
+            if (shouldLabel) {
                 val info = MusicTheory.noteInfoFromMidi(midi, a4Hz)
-                noteLabelPaint.color = if (isOctaveC) studio.infoAccent.toArgb() else textColor.toArgb()
+                noteLabelPaint.color = when {
+                    isKarar -> studio.inTune.toArgb()
+                    isGuclu -> studio.nearTune.toArgb()
+                    isMakamDegree -> studio.infoAccent.copy(alpha = 0.88f).toArgb()
+                    makamReady -> textColor.copy(alpha = 0.45f).toArgb()
+                    isOctaveC -> studio.infoAccent.toArgb()
+                    else -> textColor.toArgb()
+                }
                 drawContext.canvas.nativeCanvas.drawText(
                     "${info.internationalFull}/${info.solfegeName}",
                     leftPad - 12f,
