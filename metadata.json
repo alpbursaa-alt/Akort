@@ -1,0 +1,6 @@
+{
+  "name": "Akort Stüdyo",
+  "description": "Enstrümanlar ve insan sesi için yüksek hassasiyetli koyu stüdyo kromatik akort, canlı nota geçmiş grafiği ve referans ton üretici uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

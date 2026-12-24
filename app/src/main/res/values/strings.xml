@@ -1,0 +1,110 @@
+<resources>
+    <string name="app_name">Akort Stüdyo</string>
+
+    <!-- Navigation -->
+    <string name="nav_tuner">Akort</string>
+    <string name="nav_vocal_graph">Ses Grafiği</string>
+    <string name="nav_tone_generator">Ton</string>
+
+    <!-- Header & Common -->
+    <string name="action_settings">Ayarlar</string>
+    <string name="action_close">Kapat</string>
+    <string name="action_clear">Temizle</string>
+    <string name="action_pause">Duraklat</string>
+    <string name="action_resume">Devam Et</string>
+    <string name="action_listen">Dinle</string>
+    <string name="action_mute">Sustur</string>
+    <string name="action_stop_tone">Tonu Durdur</string>
+    <string name="action_auto">Oto</string>
+    <string name="a4_badge_format">A4 = %1$d Hz</string>
+
+    <!-- Status cues -->
+    <string name="status_listening">Dinleniyor…</string>
+    <string name="status_paused">Mikrofon Duraklatıldı</string>
+    <string name="status_play_prompt">Bir tele dokunun veya ses verin</string>
+    <string name="status_in_tune">Tam Akortlu</string>
+    <string name="status_flat_instrument">Pest — Teli Sık</string>
+    <string name="status_sharp_instrument">Tiz — Teli Gevşet</string>
+    <string name="status_flat_vocal">Pest — Sesi İncelt</string>
+    <string name="status_sharp_vocal">Tiz — Sesi Kalınlaştır</string>
+    <string name="status_flat_slightly">Biraz Pest</string>
+    <string name="status_sharp_slightly">Biraz Tiz</string>
+    <string name="status_waiting_signal">Sinyal bekleniyor</string>
+    <string name="label_signal_level">Giriş</string>
+    <string name="label_target_note">Hedef</string>
+    <string name="label_detected_note">Algılanan</string>
+    <string name="label_cents_unit">sent</string>
+    <string name="label_hz_unit">Hz</string>
+
+    <!-- Permissions -->
+    <string name="perm_title">Mikrofon İzni Gerekli</string>
+    <string name="perm_description">Enstrümanınızın veya sesinizin frekansını gerçek zamanlı algılayıp notaya çevirebilmek için mikrofon erişimi gerekir. Ses verileriniz cihazdan dışarı çıkmaz.</string>
+    <string name="perm_button_grant">Mikrofon İznini Ver</string>
+    <string name="perm_button_settings">Uygulama Ayarlarını Aç</string>
+    <string name="perm_denied_hint">İzin kalıcı olarak kapatıldıysa uygulama ayarlarından mikrofon erişimini açabilirsiniz.</string>
+    <string name="perm_tone_available">İzin vermeden önce Ton sekmesinden referans sesleri dinleyebilirsiniz.</string>
+
+    <!-- Instruments -->
+    <string name="inst_chromatic">Kromatik</string>
+    <string name="inst_vocal">Vokal / Ses</string>
+    <string name="inst_guitar">Gitar</string>
+    <string name="inst_baglama_short">Bağlama (Kısa)</string>
+    <string name="inst_baglama_long">Bağlama (Uzun)</string>
+    <string name="inst_violin">Keman</string>
+    <string name="inst_ukulele">Ukulele</string>
+
+    <string name="inst_desc_chromatic">Tüm notalar (C1–C7)</string>
+    <string name="inst_desc_vocal">Şarkı ve konuşma sesi takibi</string>
+    <string name="inst_desc_guitar">Standart E–A–D–G–B–E</string>
+    <string name="inst_desc_baglama_short">Bağlama Düzeni (Re–Sol–La)</string>
+    <string name="inst_desc_baglama_long">Bozuk / Kara Düzen (La–Re–Sol)</string>
+    <string name="inst_desc_violin">Standart G–D–A–E</string>
+    <string name="inst_desc_ukulele">Standart G–C–E–A</string>
+
+    <!-- Vocal Graph -->
+    <string name="graph_title">Canlı Ses Grafiği</string>
+    <string name="graph_empty_title">Sesiniz Grafikte Görünecek</string>
+    <string name="graph_empty_hint">Mırıldanın, şarkı söyleyin veya bir nota verin. Çizgi renkleri akort doğruluğunu gösterir.</string>
+    <string name="graph_stat_lowest">En Pes</string>
+    <string name="graph_stat_highest">En Tiz</string>
+    <string name="graph_stat_last">Son Nota</string>
+    <string name="graph_legend_in_tune">Tam</string>
+    <string name="graph_legend_near">Yakın</string>
+    <string name="graph_legend_off">Uzak</string>
+    <string name="graph_range_hint">Son 10 saniye</string>
+
+    <!-- Tone Generator -->
+    <string name="tone_title">Referans Ton Üretici</string>
+    <string name="tone_subtitle">Oktav seçip bir notaya dokunarak referans ses çalın</string>
+    <string name="tone_octave_label">Oktav %1$d</string>
+    <string name="tone_mode_continuous">Sürekli</string>
+    <string name="tone_mode_pulse">Tek Çalım</string>
+    <string name="tone_volume_label">Ses Düzeyi</string>
+    <string name="tone_playing_label">Çalıyor</string>
+    <string name="tone_idle_label">Çalmak için bir nota seçin</string>
+    <string name="tone_quick_strings_title">Hızlı Enstrüman Telleri</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Akort Ayarları</string>
+    <string name="settings_a4_title">A4 Referans Frekansı</string>
+    <string name="settings_a4_desc">Konser standardı 440 Hz\'dir. Türk müziği veya özel akort için değiştirebilirsiniz.</string>
+    <string name="settings_tolerance_title">Tam Akort Toleransı</string>
+    <string name="settings_tolerance_desc">İbrenin yeşil yanması için kabul edilen maksimum sent sapması.</string>
+    <string name="settings_sensitivity_title">Mikrofon Hassasiyeti</string>
+    <string name="settings_sensitivity_low">Düşük</string>
+    <string name="settings_sensitivity_medium">Orta</string>
+    <string name="settings_sensitivity_high">Yüksek</string>
+    <string name="settings_smoothing_title">İbre Tepki Hızı</string>
+    <string name="settings_smoothing_fast">Hızlı</string>
+    <string name="settings_smoothing_balanced">Dengeli</string>
+    <string name="settings_smoothing_steady">Sakin</string>
+    <string name="settings_reset">Varsayılana Dön</string>
+    <string name="settings_mic_error">Mikrofon başlatılamadı. Başka bir uygulama mikrofonu kullanıyor olabilir.</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_play_string_tone">%1$s referans sesini çal</string>
+    <string name="cd_tuner_gauge">Analog akort kadranı, sapma %1$d sent</string>
+    <string name="cd_decrease_a4">A4 frekansını azalt</string>
+    <string name="cd_increase_a4">A4 frekansını artır</string>
+    <string name="cd_toggle_microphone">Mikrofonu aç veya kapat</string>
+</resources>
