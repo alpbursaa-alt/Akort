@@ -77,6 +77,7 @@ fun TunerScreen(
     onPlayStringTone: (StringTarget) -> Unit,
     onStopTone: () -> Unit,
     onToggleMicMute: () -> Unit,
+    onToggleVocalSnap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val studio = AkortTheme.studio
@@ -205,6 +206,45 @@ fun TunerScreen(
                         level = uiState.signalNormalized,
                         isActive = uiState.isListening && !uiState.isMicMuted,
                         modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                }
+
+                // Quick optional Vibrato Note Snap toggle when in Vocal mode
+                if (preset.isVocalMode) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FilterChip(
+                        selected = uiState.preferences.vocalSnapEnabled,
+                        onClick = onToggleVocalSnap,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.vocal_snap_chip_label),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = studio.surfaceCard,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = studio.inTuneDim,
+                            selectedLabelColor = studio.inTune,
+                            selectedLeadingIconColor = studio.inTune,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = uiState.preferences.vocalSnapEnabled,
+                            borderColor = studio.borderStrong,
+                            selectedBorderColor = studio.inTune.copy(alpha = 0.65f),
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("tuner_vocal_snap_toggle"),
                     )
                 }
 

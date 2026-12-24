@@ -1,9 +1,15 @@
 package com.example.ui.screens
 
 import android.graphics.Paint
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,30 +22,43 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,9 +67,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.audio.AccuracyBand
 import com.example.audio.MusicTheory
 import com.example.audio.NoteInfo
-import com.example.ui.PitchHistoryPoint
+import com.example.audio.PitchHistoryPoint
+import com.example.audio.SecondNoteBucket
+import com.example.audio.VocalSessionTimeline
 import com.example.ui.TunerUiState
 import com.example.ui.TuningStatus
 import com.example.ui.components.MicrophonePermissionCard
@@ -70,204 +92,517 @@ fun VocalGraphScreen(
     onOpenSettings: () -> Unit,
     onTogglePause: () -> Unit,
     onClearHistory: () -> Unit,
+    onSelectWindowSeconds: (Int) -> Unit,
+    onSelectInspectTime: (Float) -> Unit,
+    onClearInspection: () -> Unit,
+    onToggleVocalSnap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val studio = AkortTheme.studio
+    val a4Hz = uiState.preferences.a4Hz.toFloat()
+    val snapEnabled = uiState.preferences.vocalSnapEnabled
 
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 720.dp)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Header row with title + live dual note pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        if (!uiState.hasMicPermission) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.graph_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = stringResource(R.string.graph_range_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                val currentNote = uiState.detectedPitch?.note
-                val showLive = currentNote != null && uiState.tuningStatus != TuningStatus.IDLE
-                val liveColor = when (uiState.tuningStatus) {
-                    TuningStatus.IN_TUNE -> studio.inTune
-                    TuningStatus.FLAT_SLIGHT, TuningStatus.SHARP_SLIGHT -> studio.nearTune
-                    TuningStatus.FLAT_HIGH, TuningStatus.SHARP_HIGH -> studio.offTune
-                    TuningStatus.IDLE -> studio.textMuted
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (showLive) liveColor.copy(alpha = 0.16f) else studio.surfaceCard,
-                    modifier = Modifier.border(
-                        1.dp,
-                        if (showLive) liveColor.copy(alpha = 0.55f) else studio.borderSubtle,
-                        RoundedCornerShape(14.dp),
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        Text(
-                            text = if (showLive && currentNote != null) {
-                                "${currentNote.internationalFull} • ${currentNote.solfegeFull}"
-                            } else {
-                                "-- • ---"
-                            },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (showLive) liveColor else studio.textMuted,
-                        )
-                        Text(
-                            text = if (showLive && uiState.detectedPitch != null) {
-                                String.format(Locale.US, "%.1f Hz", uiState.detectedPitch.frequencyHz)
-                            } else {
-                                "---.- Hz"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            if (!uiState.hasMicPermission) {
+                Text(
+                    text = stringResource(R.string.graph_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
                 MicrophonePermissionCard(
                     showSettingsFallback = showSettingsFallback,
                     onRequestPermission = onRequestPermission,
                     onOpenSettings = onOpenSettings,
-                    modifier = Modifier.padding(top = 16.dp),
                 )
-            } else {
-                // Live scrolling pitch graph card
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .background(studio.surfaceCard, RoundedCornerShape(24.dp))
-                        .border(1.dp, studio.borderStrong, RoundedCornerShape(24.dp))
-                        .padding(12.dp),
-                ) {
-                    if (uiState.pitchHistory.none { it.isVoiced }) {
-                        EmptyGraphState(modifier = Modifier.align(Alignment.Center))
-                    } else {
-                        LivePitchCanvas(
-                            points = uiState.pitchHistory,
-                            toleranceCents = uiState.preferences.toleranceCents,
-                            a4Hz = uiState.preferences.a4Hz.toFloat(),
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+            }
+        } else {
+            val inspected = uiState.inspectedPoint
+            val selectedSecondIdx = inspected?.elapsedSec?.toInt()
 
-                    // Subtle accuracy legend pill in top-right corner
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 740.dp)
+                    .testTag("vocal_graph_scroll_list"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Header with live dual note & session clock
+                item(key = "header") {
                     Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .background(studio.surfaceDeep.copy(alpha = 0.85f), CircleShape)
-                            .border(1.dp, studio.borderSubtle, CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LegendDot(color = studio.inTune, label = stringResource(R.string.graph_legend_in_tune))
-                        LegendDot(color = studio.nearTune, label = stringResource(R.string.graph_legend_near))
-                        LegendDot(color = studio.offTune, label = stringResource(R.string.graph_legend_off))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.graph_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.graph_session_time,
+                                    VocalSessionTimeline.formatTimestamp(uiState.sessionElapsedSec.toInt()),
+                                ) + " · " + stringResource(R.string.graph_range_hint, uiState.graphWindowSeconds),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        val currentNote = uiState.detectedPitch?.note
+                        val showLive = currentNote != null && uiState.tuningStatus != TuningStatus.IDLE
+                        val liveColor = when (uiState.tuningStatus) {
+                            TuningStatus.IN_TUNE -> studio.inTune
+                            TuningStatus.FLAT_SLIGHT, TuningStatus.SHARP_SLIGHT -> studio.nearTune
+                            TuningStatus.FLAT_HIGH, TuningStatus.SHARP_HIGH -> studio.offTune
+                            TuningStatus.IDLE -> studio.textMuted
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (showLive) liveColor.copy(alpha = 0.16f) else studio.surfaceCard,
+                            modifier = Modifier.border(
+                                1.dp,
+                                if (showLive) liveColor.copy(alpha = 0.55f) else studio.borderSubtle,
+                                RoundedCornerShape(14.dp),
+                            ),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalAlignment = Alignment.End,
+                            ) {
+                                Text(
+                                    text = if (showLive && currentNote != null) {
+                                        "${currentNote.internationalFull} • ${currentNote.solfegeFull}"
+                                    } else {
+                                        "-- • ---"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (showLive) liveColor else studio.textMuted,
+                                )
+                                Text(
+                                    text = if (showLive && uiState.detectedPitch != null) {
+                                        if (uiState.detectedPitch.isVibratoSnapped) {
+                                            val rawR = uiState.detectedPitch.rawCentsDeviation.roundToInt()
+                                            val sign = if (rawR > 0) "+" else ""
+                                            String.format(Locale.US, "%.1f Hz  0¢ (%s%d)", uiState.detectedPitch.frequencyHz, sign, rawR)
+                                        } else {
+                                            val centsR = uiState.detectedPitch.centsDeviation.roundToInt()
+                                            val sign = if (centsR > 0) "+" else ""
+                                            String.format(Locale.US, "%.1f Hz  %s%d¢", uiState.detectedPitch.frequencyHz, sign, centsR)
+                                        }
+                                    } else {
+                                        "---.- Hz"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Session summary stats (Lowest, Highest, Last note)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    NoteStatCard(
-                        title = stringResource(R.string.graph_stat_lowest),
-                        note = uiState.lowestNote,
-                        modifier = Modifier.weight(1f),
-                    )
-                    NoteStatCard(
-                        title = stringResource(R.string.graph_stat_highest),
-                        note = uiState.highestNote,
-                        modifier = Modifier.weight(1f),
-                    )
-                    NoteStatCard(
-                        title = stringResource(R.string.graph_stat_last),
-                        note = uiState.lastDetectedNote,
-                        highlight = true,
-                        modifier = Modifier.weight(1f),
-                    )
+                // Rolling window selector (10s / 30s / 60s)
+                item(key = "window_selector") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(
+                            10 to R.string.graph_window_10s,
+                            30 to R.string.graph_window_30s,
+                            60 to R.string.graph_window_60s,
+                        ).forEach { (secs, labelRes) ->
+                            val selected = uiState.graphWindowSeconds == secs
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectWindowSeconds(secs) },
+                                label = {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                    )
+                                },
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = studio.surfaceCard,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = studio.infoAccentDim,
+                                    selectedLabelColor = studio.infoAccent,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = studio.borderSubtle,
+                                    selectedBorderColor = studio.infoAccent.copy(alpha = 0.6f),
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("graph_window_${secs}s"),
+                            )
+                        }
+                    }
                 }
 
-                // Graph controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(
-                        onClick = onTogglePause,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (uiState.isGraphPaused) studio.inTune else studio.surfaceElevated,
-                            contentColor = if (uiState.isGraphPaused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("graph_pause_button"),
+                // Quick optional Vocal Note Snap (Vibrato Stabilization) toggle
+                item(key = "vocal_snap_toggle") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(
-                            imageVector = if (uiState.isGraphPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = if (uiState.isGraphPaused) {
-                                stringResource(R.string.action_resume)
-                            } else {
-                                stringResource(R.string.action_pause)
+                        FilterChip(
+                            selected = snapEnabled,
+                            onClick = onToggleVocalSnap,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoFixHigh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             },
-                            style = MaterialTheme.typography.titleMedium,
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.vocal_snap_chip_label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = studio.surfaceCard,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = studio.inTuneDim,
+                                selectedLabelColor = studio.inTune,
+                                selectedLeadingIconColor = studio.inTune,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = snapEnabled,
+                                borderColor = studio.borderStrong,
+                                selectedBorderColor = studio.inTune.copy(alpha = 0.65f),
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("graph_vocal_snap_toggle"),
                         )
+
+                        if (snapEnabled) {
+                            val strengthRes = when (uiState.preferences.vocalSnapStrength) {
+                                com.example.audio.VocalSnapStrength.SOFT -> R.string.settings_vocal_snap_soft
+                                com.example.audio.VocalSnapStrength.BALANCED -> R.string.settings_vocal_snap_balanced
+                                com.example.audio.VocalSnapStrength.STRONG -> R.string.settings_vocal_snap_strong
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = studio.surfaceCard,
+                                modifier = Modifier.border(1.dp, studio.borderSubtle, CircleShape),
+                            ) {
+                                Text(
+                                    text = stringResource(strengthRes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = studio.inTune,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Interactive inspected moment callout card
+                item(key = "inspect_banner") {
+                    AnimatedVisibility(
+                        visible = inspected != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        inspected?.let { pt ->
+                            val displayMidi = if (snapEnabled && pt.snappedMidi != null) {
+                                pt.snappedMidi
+                            } else {
+                                pt.continuousMidi.roundToInt()
+                            }
+                            val noteInfo = MusicTheory.noteInfoFromMidi(displayMidi, a4Hz)
+                            val centsR = pt.centsDeviation.roundToInt()
+                            val centsText = if (centsR > 0) "+$centsR ¢" else "$centsR ¢"
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = studio.infoAccentDim,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, studio.infoAccent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                    .testTag("graph_inspect_card"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${stringResource(R.string.graph_inspect_label)} · ${VocalSessionTimeline.formatTimestampDecimal(pt.elapsedSec)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                            color = studio.infoAccent,
+                                        )
+                                        val detailLine = if (snapEnabled && pt.snappedMidi != null) {
+                                            "${noteInfo.internationalFull} • ${noteInfo.solfegeFull}   ${stringResource(R.string.vocal_snap_badge_format, centsText)}"
+                                        } else {
+                                            "${noteInfo.internationalFull} • ${noteInfo.solfegeFull}   ${String.format(Locale.US, "%.1f Hz", pt.frequencyHz)}   $centsText"
+                                        }
+                                        Text(
+                                            text = detailLine,
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = onClearInspection,
+                                        modifier = Modifier.testTag("graph_return_live_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.graph_return_live),
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    OutlinedButton(
-                        onClick = onClearHistory,
-                        shape = RoundedCornerShape(14.dp),
+                    if (inspected == null && uiState.pitchHistory.any { it.isVoiced }) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.TouchApp,
+                                contentDescription = null,
+                                tint = studio.textMuted,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.graph_inspect_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = studio.textMuted,
+                            )
+                        }
+                    }
+                }
+
+                // Interactive Time-Note Canvas Chart
+                item(key = "canvas_card") {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .testTag("graph_clear_button"),
+                            .fillMaxWidth()
+                            .height(276.dp)
+                            .background(studio.surfaceCard, RoundedCornerShape(22.dp))
+                            .border(
+                                width = 1.dp,
+                                color = if (inspected != null) studio.infoAccent.copy(alpha = 0.45f) else studio.borderStrong,
+                                shape = RoundedCornerShape(22.dp),
+                            )
+                            .padding(10.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                        if (uiState.pitchHistory.none { it.isVoiced }) {
+                            EmptyGraphState(modifier = Modifier.align(Alignment.Center))
+                        } else {
+                            LiveTimeNoteCanvas(
+                                points = uiState.pitchHistory,
+                                windowSeconds = uiState.graphWindowSeconds,
+                                sessionElapsedSec = uiState.sessionElapsedSec,
+                                inspectedPoint = inspected,
+                                toleranceCents = uiState.preferences.toleranceCents,
+                                snapDisplayEnabled = snapEnabled,
+                                a4Hz = a4Hz,
+                                onScrubSec = onSelectInspectTime,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("vocal_time_note_canvas"),
+                            )
+                        }
+
+                        // Legend pill switches smoothly when Vocal Note Snap is active
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .background(studio.surfaceDeep.copy(alpha = 0.88f), CircleShape)
+                                .border(1.dp, studio.borderSubtle, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (snapEnabled) {
+                                LegendDot(color = studio.inTune, label = stringResource(R.string.vocal_snap_snapped_legend))
+                                LegendDot(color = studio.infoAccent.copy(alpha = 0.55f), label = stringResource(R.string.vocal_snap_raw_legend))
+                            } else {
+                                LegendDot(color = studio.inTune, label = stringResource(R.string.graph_legend_in_tune))
+                                LegendDot(color = studio.nearTune, label = stringResource(R.string.graph_legend_near))
+                                LegendDot(color = studio.offTune, label = stringResource(R.string.graph_legend_off))
+                            }
+                        }
+                    }
+                }
+
+                // Session summary stats
+                item(key = "stats_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        NoteStatCard(
+                            title = stringResource(R.string.graph_stat_lowest),
+                            note = uiState.lowestNote,
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = stringResource(R.string.action_clear),
-                            style = MaterialTheme.typography.titleMedium,
+                        NoteStatCard(
+                            title = stringResource(R.string.graph_stat_highest),
+                            note = uiState.highestNote,
+                            modifier = Modifier.weight(1f),
+                        )
+                        NoteStatCard(
+                            title = stringResource(R.string.graph_stat_last),
+                            note = uiState.lastDetectedNote,
+                            highlight = true,
+                            modifier = Modifier.weight(1f),
                         )
                     }
+                }
+
+                // Pause / Clear controls
+                item(key = "controls") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = onTogglePause,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (uiState.isGraphPaused) studio.inTune else studio.surfaceElevated,
+                                contentColor = if (uiState.isGraphPaused) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("graph_pause_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.isGraphPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = if (uiState.isGraphPaused) {
+                                    stringResource(R.string.action_resume)
+                                } else {
+                                    stringResource(R.string.action_pause)
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onClearHistory,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("graph_clear_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = stringResource(R.string.action_clear),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    }
+                }
+
+                // Per-second timeline list header
+                item(key = "timeline_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = studio.infoAccent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.graph_timeline_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+
+                if (uiState.secondBuckets.isEmpty()) {
+                    item(key = "timeline_empty") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = studio.surfaceCard,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, studio.borderSubtle, RoundedCornerShape(16.dp)),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.graph_timeline_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = studio.textMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(18.dp),
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.secondBuckets, key = { it.secondIndex }) { bucket ->
+                        SecondBucketRow(
+                            bucket = bucket,
+                            isSelected = selectedSecondIdx == bucket.secondIndex,
+                            onClick = { onSelectInspectTime(bucket.secondIndex + 0.5f) },
+                            modifier = Modifier.testTag("timeline_second_${bucket.secondIndex}"),
+                        )
+                    }
+                }
+
+                item(key = "bottom_spacer") {
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
@@ -275,10 +610,15 @@ fun VocalGraphScreen(
 }
 
 @Composable
-private fun LivePitchCanvas(
+private fun LiveTimeNoteCanvas(
     points: List<PitchHistoryPoint>,
+    windowSeconds: Int,
+    sessionElapsedSec: Float,
+    inspectedPoint: PitchHistoryPoint?,
     toleranceCents: Int,
+    snapDisplayEnabled: Boolean,
     a4Hz: Float,
+    onScrubSec: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val studio = AkortTheme.studio
@@ -288,40 +628,75 @@ private fun LivePitchCanvas(
         runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono) }.getOrNull()
     }
 
-    val voiced = remember(points) { points.filter { it.isVoiced } }
-    if (voiced.isEmpty()) return
+    val latestSec = maxOf(sessionElapsedSec, points.lastOrNull()?.elapsedSec ?: 0f)
+    val endSec = maxOf(latestSec, windowSeconds.toFloat().coerceAtMost(maxOf(10f, latestSec)))
+    val startSec = (endSec - windowSeconds).coerceAtLeast(0f)
+    val visibleSpanSec = maxOf(1f, endSec - startSec)
 
-    val minMidiRaw = voiced.minOf { it.continuousMidi }
-    val maxMidiRaw = voiced.maxOf { it.continuousMidi }
+    val visiblePoints = remember(points, startSec, endSec) {
+        points.filter { it.elapsedSec in startSec..endSec }
+    }
+    val visibleVoiced = remember(visiblePoints) {
+        visiblePoints.filter { it.isVoiced }
+    }
+
+    val minMidiRaw = visibleVoiced.minOfOrNull { it.continuousMidi } ?: 55f
+    val maxMidiRaw = visibleVoiced.maxOfOrNull { it.continuousMidi } ?: 67f
     val centerMidi = (minMidiRaw + maxMidiRaw) / 2f
     val span = maxOf(10f, (maxMidiRaw - minMidiRaw) + 4f)
     val minMidi = floor(centerMidi - span / 2f)
     val maxMidi = ceil(centerMidi + span / 2f)
     val midiRange = maxOf(1f, maxMidi - minMidi)
 
-    val latestTs = points.last().timestampMs
-    val windowMs = 10_000f
-    val startTs = latestTs - windowMs
+    val currentStartSec by rememberUpdatedState(startSec)
+    val currentVisibleSpan by rememberUpdatedState(visibleSpanSec)
+    val currentOnScrub by rememberUpdatedState(onScrubSec)
 
-    Canvas(modifier = modifier) {
-        val leftPad = 128f
-        val topPad = 48f
-        val bottomPad = 24f
-        val chartW = (size.width - leftPad - 12f).coerceAtLeast(10f)
+    val leftPad = 122f
+    val rightPad = 16f
+    val topPad = 42f
+    val bottomPad = 42f
+
+    Canvas(
+        modifier = modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+                    val xFrac = ((offset.x - leftPad) / chartW).coerceIn(0f, 1f)
+                    currentOnScrub(currentStartSec + xFrac * currentVisibleSpan)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+                    val xFrac = ((change.position.x - leftPad) / chartW).coerceIn(0f, 1f)
+                    currentOnScrub(currentStartSec + xFrac * currentVisibleSpan)
+                }
+            },
+    ) {
+        val chartW = (size.width - leftPad - rightPad).coerceAtLeast(10f)
         val chartH = (size.height - topPad - bottomPad).coerceAtLeast(10f)
 
-        val labelPaint = Paint().apply {
+        val noteLabelPaint = Paint().apply {
             isAntiAlias = true
             textAlign = Paint.Align.RIGHT
-            textSize = 26f
+            textSize = 24f
             color = textColor.toArgb()
+            if (monoTypeface != null) typeface = monoTypeface
+        }
+        val timeLabelPaint = Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            textSize = 22f
+            color = textColor.copy(alpha = 0.85f).toArgb()
             if (monoTypeface != null) typeface = monoTypeface
         }
 
         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f), 0f)
-        val labelStep = if (midiRange > 18f) 2 else 1
+        val labelStep = if (midiRange > 16f) 2 else 1
 
-        // Horizontal semitone staff lines with dual notation labels
+        // Horizontal semitone grid lines
         var midi = minMidi.roundToInt()
         while (midi <= maxMidi.roundToInt()) {
             val y = topPad + chartH * (1f - (midi - minMidi) / midiRange)
@@ -329,97 +704,267 @@ private fun LivePitchCanvas(
             drawLine(
                 color = if (isOctaveC) studio.borderStrong else studio.borderSubtle,
                 start = Offset(leftPad, y),
-                end = Offset(size.width, y),
-                strokeWidth = if (isOctaveC) 2.5f else 1.2f,
+                end = Offset(size.width - rightPad, y),
+                strokeWidth = if (isOctaveC) 2.2f else 1.2f,
                 pathEffect = if (isOctaveC) null else dashEffect,
             )
 
             if (midi % labelStep == 0 || isOctaveC) {
                 val info = MusicTheory.noteInfoFromMidi(midi, a4Hz)
-                labelPaint.color = if (isOctaveC) studio.infoAccent.toArgb() else textColor.toArgb()
+                noteLabelPaint.color = if (isOctaveC) studio.infoAccent.toArgb() else textColor.toArgb()
                 drawContext.canvas.nativeCanvas.drawText(
                     "${info.internationalFull}/${info.solfegeName}",
-                    leftPad - 14f,
-                    y + 9f,
-                    labelPaint,
+                    leftPad - 12f,
+                    y + 8f,
+                    noteLabelPaint,
                 )
             }
             midi++
         }
 
-        // Subtle vertical time grid every 2.5s
-        for (i in 0..4) {
-            val x = leftPad + chartW * (i / 4f)
+        // Vertical time grid lines
+        val tickCount = if (windowSeconds <= 10) 5 else 6
+        for (i in 0..tickCount) {
+            val frac = i / tickCount.toFloat()
+            val x = leftPad + chartW * frac
+            val secAtTick = startSec + frac * visibleSpanSec
             drawLine(
-                color = studio.borderSubtle.copy(alpha = 0.6f),
+                color = studio.borderSubtle.copy(alpha = 0.65f),
                 start = Offset(x, topPad),
                 end = Offset(x, topPad + chartH),
-                strokeWidth = 1f,
+                strokeWidth = 1.2f,
+            )
+            drawContext.canvas.nativeCanvas.drawText(
+                VocalSessionTimeline.formatTimestamp(secAtTick.roundToInt()),
+                x,
+                size.height - 8f,
+                timeLabelPaint,
             )
         }
 
-        // Draw continuous pitch trace colored by accuracy
-        var prevOffset: Offset? = null
+        // Layer 1: Raw vocal pitch curve (faint translucent background trace when snap is ON, primary when OFF)
+        var prevRaw: Offset? = null
         var prevVoiced = false
-        var lastVoicedOffset: Offset? = null
-        var lastColor = studio.inTune
+        var prevSec = -1f
+        var lastTipOffset: Offset? = null
+        var lastTipColor = studio.inTune
 
-        points.forEach { pt ->
-            val xFrac = ((pt.timestampMs - startTs) / windowMs).coerceIn(0f, 1f)
-            val yFrac = ((pt.continuousMidi - minMidi) / midiRange).coerceIn(0f, 1f)
-            val cur = Offset(leftPad + chartW * xFrac, topPad + chartH * (1f - yFrac))
+        visiblePoints.forEach { pt ->
+            val xFrac = ((pt.elapsedSec - startSec) / visibleSpanSec).coerceIn(0f, 1f)
+            val rawYFrac = ((pt.continuousMidi - minMidi) / midiRange).coerceIn(0f, 1f)
+            val curRaw = Offset(leftPad + chartW * xFrac, topPad + chartH * (1f - rawYFrac))
+            val timeGapOk = prevSec < 0f || (pt.elapsedSec - prevSec) < 0.65f
 
-            val absCents = abs(pt.centsDeviation)
-            val segColor = when {
-                absCents <= toleranceCents -> studio.inTune
-                absCents <= 18f -> studio.nearTune
-                else -> studio.offTune
-            }
-
-            if (pt.isVoiced && prevVoiced && prevOffset != null) {
-                val jumpSemitones = abs(cur.y - prevOffset.y) / (chartH / midiRange)
+            if (pt.isVoiced && prevVoiced && prevRaw != null && timeGapOk) {
+                val jumpSemitones = abs(curRaw.y - prevRaw.y) / (chartH / midiRange)
                 if (jumpSemitones < 8f) {
-                    drawLine(
-                        color = segColor.copy(alpha = 0.25f),
-                        start = prevOffset,
-                        end = cur,
-                        strokeWidth = 14f,
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = segColor,
-                        start = prevOffset,
-                        end = cur,
-                        strokeWidth = 5.5f,
-                        cap = StrokeCap.Round,
-                    )
+                    if (snapDisplayEnabled) {
+                        // Subtle translucent raw vibrato trace behind snapped line
+                        drawLine(
+                            color = studio.infoAccent.copy(alpha = 0.34f),
+                            start = prevRaw,
+                            end = curRaw,
+                            strokeWidth = 2.8f,
+                            cap = StrokeCap.Round,
+                        )
+                    } else {
+                        val absCents = abs(pt.centsDeviation)
+                        val segColor = when {
+                            absCents <= toleranceCents -> studio.inTune
+                            absCents <= 18f -> studio.nearTune
+                            else -> studio.offTune
+                        }
+                        drawLine(
+                            color = segColor.copy(alpha = 0.24f),
+                            start = prevRaw,
+                            end = curRaw,
+                            strokeWidth = 13f,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = segColor,
+                            start = prevRaw,
+                            end = curRaw,
+                            strokeWidth = 5f,
+                            cap = StrokeCap.Round,
+                        )
+                        lastTipColor = segColor
+                    }
                 }
             }
 
-            if (pt.isVoiced) {
-                lastVoicedOffset = cur
-                lastColor = segColor
+            if (pt.isVoiced && !snapDisplayEnabled) {
+                lastTipOffset = curRaw
             }
-            prevOffset = cur
+            prevRaw = curRaw
             prevVoiced = pt.isVoiced
+            prevSec = pt.elapsedSec
         }
 
-        // Highlight latest active point
-        lastVoicedOffset?.let { tip ->
-            drawCircle(
-                color = lastColor.copy(alpha = 0.28f),
-                radius = 18f,
-                center = tip,
+        // Layer 2: Crisp snapped emerald horizontal note step line when Vocal Note Snap is ON
+        if (snapDisplayEnabled) {
+            var prevSnap: Offset? = null
+            var prevSnapVoiced = false
+            var prevSnapSec = -1f
+
+            visiblePoints.forEach { pt ->
+                val xFrac = ((pt.elapsedSec - startSec) / visibleSpanSec).coerceIn(0f, 1f)
+                val targetMidi = pt.snappedMidi?.toFloat() ?: pt.continuousMidi
+                val snapYFrac = ((targetMidi - minMidi) / midiRange).coerceIn(0f, 1f)
+                val curSnap = Offset(leftPad + chartW * xFrac, topPad + chartH * (1f - snapYFrac))
+                val timeGapOk = prevSnapSec < 0f || (pt.elapsedSec - prevSnapSec) < 0.65f
+
+                if (pt.isVoiced && prevSnapVoiced && prevSnap != null && timeGapOk) {
+                    val jumpSemitones = abs(curSnap.y - prevSnap.y) / (chartH / midiRange)
+                    if (jumpSemitones < 8f) {
+                        val isLocked = pt.snappedMidi != null
+                        val lineColor = if (isLocked) studio.inTune else studio.nearTune
+                        drawLine(
+                            color = lineColor.copy(alpha = 0.26f),
+                            start = prevSnap,
+                            end = curSnap,
+                            strokeWidth = 14f,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = lineColor,
+                            start = prevSnap,
+                            end = curSnap,
+                            strokeWidth = 5.5f,
+                            cap = StrokeCap.Round,
+                        )
+                        lastTipColor = lineColor
+                    }
+                }
+
+                if (pt.isVoiced) {
+                    lastTipOffset = curSnap
+                }
+                prevSnap = curSnap
+                prevSnapVoiced = pt.isVoiced
+                prevSnapSec = pt.elapsedSec
+            }
+        }
+
+        // Live tip marker when not inspecting
+        if (inspectedPoint == null) {
+            lastTipOffset?.let { tip ->
+                drawCircle(color = lastTipColor.copy(alpha = 0.28f), radius = 16f, center = tip)
+                drawCircle(color = lastTipColor, radius = 7.5f, center = tip)
+                drawCircle(color = Color.White, radius = 3f, center = tip)
+            }
+        }
+
+        // Crosshair focus node when inspecting
+        inspectedPoint?.let { pt ->
+            val xFrac = ((pt.elapsedSec - startSec) / visibleSpanSec).coerceIn(0f, 1f)
+            val focusMidi = if (snapDisplayEnabled && pt.snappedMidi != null) {
+                pt.snappedMidi.toFloat()
+            } else {
+                pt.continuousMidi
+            }
+            val yFrac = ((focusMidi - minMidi) / midiRange).coerceIn(0f, 1f)
+            val cx = leftPad + chartW * xFrac
+            val cy = topPad + chartH * (1f - yFrac)
+
+            drawLine(
+                color = studio.infoAccent.copy(alpha = 0.85f),
+                start = Offset(cx, topPad),
+                end = Offset(cx, topPad + chartH),
+                strokeWidth = 2.6f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f),
             )
-            drawCircle(
-                color = lastColor,
-                radius = 8f,
-                center = tip,
+            drawCircle(color = studio.infoAccent.copy(alpha = 0.28f), radius = 20f, center = Offset(cx, cy))
+            drawCircle(color = studio.infoAccent, radius = 8.5f, center = Offset(cx, cy))
+            drawCircle(color = Color.White, radius = 3.5f, center = Offset(cx, cy))
+        }
+    }
+}
+
+@Composable
+private fun SecondBucketRow(
+    bucket: SecondNoteBucket,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val studio = AkortTheme.studio
+    val accuracyColor = when (bucket.accuracyBand) {
+        AccuracyBand.IN_TUNE -> studio.inTune
+        AccuracyBand.NEAR -> studio.nearTune
+        AccuracyBand.OFF -> studio.offTune
+    }
+    val accuracyText = when (bucket.accuracyBand) {
+        AccuracyBand.IN_TUNE -> stringResource(R.string.graph_accuracy_in_tune)
+        AccuracyBand.NEAR -> stringResource(R.string.graph_accuracy_near)
+        AccuracyBand.OFF -> stringResource(R.string.graph_accuracy_off)
+    }
+    val centsRounded = bucket.avgCentsDeviation.roundToInt()
+    val centsText = if (centsRounded > 0) "+$centsRounded ¢" else "$centsRounded ¢"
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) studio.infoAccentDim else studio.surfaceCard)
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) studio.infoAccent else studio.borderSubtle,
+                shape = RoundedCornerShape(14.dp),
             )
-            drawCircle(
-                color = Color.White,
-                radius = 3.2f,
-                center = tip,
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isSelected) studio.infoAccent.copy(alpha = 0.22f) else studio.surfaceElevated,
+            ) {
+                Text(
+                    text = VocalSessionTimeline.formatTimestamp(bucket.secondIndex),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = if (isSelected) studio.infoAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                )
+            }
+
+            Column {
+                Text(
+                    text = "${bucket.dominantNote.internationalFull} • ${bucket.dominantNote.solfegeFull}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                val sub = if (bucket.isSnapped) {
+                    "${String.format(Locale.US, "%.1f Hz", bucket.avgFrequencyHz)}   ${stringResource(R.string.vocal_snap_badge_format, centsText)}"
+                } else {
+                    "${String.format(Locale.US, "%.1f Hz", bucket.avgFrequencyHz)}   $centsText"
+                }
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = accuracyColor.copy(alpha = 0.16f),
+            modifier = Modifier.border(1.dp, accuracyColor.copy(alpha = 0.45f), CircleShape),
+        ) {
+            Text(
+                text = accuracyText,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = accuracyColor,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             )
         }
     }
@@ -429,13 +974,13 @@ private fun LivePitchCanvas(
 private fun EmptyGraphState(modifier: Modifier = Modifier) {
     val studio = AkortTheme.studio
     Column(
-        modifier = modifier.padding(24.dp),
+        modifier = modifier.padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(56.dp)
                 .background(studio.infoAccentDim, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -443,12 +988,12 @@ private fun EmptyGraphState(modifier: Modifier = Modifier) {
                 imageVector = Icons.Rounded.GraphicEq,
                 contentDescription = null,
                 tint = studio.infoAccent,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(26.dp),
             )
         }
         Text(
             text = stringResource(R.string.graph_empty_title),
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
@@ -469,7 +1014,7 @@ private fun LegendDot(color: Color, label: String) {
     ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(7.dp)
                 .background(color, CircleShape),
         )
         Text(
@@ -496,7 +1041,7 @@ private fun NoteStatCard(
                 if (highlight && note != null) studio.inTune.copy(alpha = 0.45f) else studio.borderSubtle,
                 RoundedCornerShape(16.dp),
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

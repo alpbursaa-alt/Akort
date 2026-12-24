@@ -272,6 +272,17 @@ fun DualNoteDisplay(
                 )
             }
         }
+
+        if (hasPitch && detectedPitch != null && detectedPitch.isVibratoSnapped) {
+            Spacer(modifier = Modifier.height(6.dp))
+            val rawRounded = detectedPitch.rawCentsDeviation.roundToInt()
+            val rawText = if (rawRounded > 0) "+$rawRounded ¢" else "$rawRounded ¢"
+            Text(
+                text = stringResource(R.string.vocal_snap_badge_format, rawText),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                color = studio.infoAccent,
+            )
+        }
     }
 }
 

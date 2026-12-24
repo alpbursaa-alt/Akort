@@ -352,6 +352,8 @@ private fun AkortStudyoApp(
                 onToleranceChanged = viewModel::updateToleranceCents,
                 onSensitivityChanged = viewModel::updateSensitivity,
                 onSmoothingChanged = viewModel::updateSmoothing,
+                onToggleVocalSnap = viewModel::toggleVocalSnap,
+                onVocalSnapStrengthChanged = viewModel::updateVocalSnapStrength,
                 onResetDefaults = viewModel::resetSettings,
             )
         }
@@ -453,6 +455,7 @@ private fun TabContentHost(
                 onPlayStringTone = viewModel::playStringReferenceTone,
                 onStopTone = viewModel::stopTone,
                 onToggleMicMute = viewModel::toggleMicMute,
+                onToggleVocalSnap = viewModel::toggleVocalSnap,
             )
             AppTab.VOCAL_GRAPH -> VocalGraphScreen(
                 uiState = uiState,
@@ -461,6 +464,10 @@ private fun TabContentHost(
                 onOpenSettings = onOpenSettings,
                 onTogglePause = viewModel::toggleGraphPause,
                 onClearHistory = viewModel::clearGraphHistory,
+                onSelectWindowSeconds = viewModel::setGraphWindowSeconds,
+                onSelectInspectTime = viewModel::selectInspectTime,
+                onClearInspection = viewModel::clearInspection,
+                onToggleVocalSnap = viewModel::toggleVocalSnap,
             )
             AppTab.TONE -> ToneGeneratorScreen(
                 uiState = uiState,

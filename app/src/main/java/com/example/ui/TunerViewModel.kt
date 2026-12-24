@@ -11,8 +11,13 @@ import com.example.audio.MicSensitivity
 import com.example.audio.MusicTheory
 import com.example.audio.NeedleSmoothing
 import com.example.audio.NoteInfo
+import com.example.audio.PitchHistoryPoint
+import com.example.audio.SecondNoteBucket
 import com.example.audio.StringTarget
 import com.example.audio.ToneGeneratorEngine
+import com.example.audio.VocalNoteSnapper
+import com.example.audio.VocalSessionTimeline
+import com.example.audio.VocalSnapStrength
 import com.example.data.TunerPreferences
 import com.example.data.TunerPreferencesRepository
 import kotlinx.coroutines.Job
@@ -28,13 +33,6 @@ enum class AppTab {
     VOCAL_GRAPH,
     TONE,
 }
-
-data class PitchHistoryPoint(
-    val timestampMs: Long,
-    val continuousMidi: Float,
-    val centsDeviation: Float,
-    val isVoiced: Boolean,
-)
 
 enum class TuningStatus {
     IDLE,
@@ -56,9 +54,13 @@ data class TunerUiState(
     val detectedPitch: DetectedPitch? = null,
     val rmsDb: Float = -90f,
     val tuningStatus: TuningStatus = TuningStatus.IDLE,
-    // Vocal pitch history
+    // Vocal pitch session history & timeline inspection
     val isGraphPaused: Boolean = false,
+    val graphWindowSeconds: Int = 30,
+    val sessionElapsedSec: Float = 0f,
+    val selectedTimestampSec: Float? = null,
     val pitchHistory: List<PitchHistoryPoint> = emptyList(),
+    val secondBuckets: List<SecondNoteBucket> = emptyList(),
     val lowestNote: NoteInfo? = null,
     val highestNote: NoteInfo? = null,
     val lastDetectedNote: NoteInfo? = null,
@@ -78,19 +80,30 @@ data class TunerUiState(
 
     val signalNormalized: Float
         get() = ((rmsDb + 72f) / 60f).coerceIn(0f, 1f)
+
+    val inspectedPoint: PitchHistoryPoint?
+        get() {
+            val targetSec = selectedTimestampSec ?: return null
+            val voiced = pitchHistory.filter { it.isVoiced }
+            if (voiced.isEmpty()) return null
+            return voiced.minByOrNull { abs(it.elapsedSec - targetSec) }
+        }
 }
 
 class TunerViewModel(application: Application) : AndroidViewModel(application) {
     private val preferencesRepo = TunerPreferencesRepository(application.applicationContext)
     private val audioEngine = AudioInputEngine()
     private val toneEngine = ToneGeneratorEngine()
+    private val vocalSnapper = VocalNoteSnapper()
 
     private val _uiState = MutableStateFlow(TunerUiState())
     val uiState: StateFlow<TunerUiState> = _uiState.asStateFlow()
 
     private var captureJob: Job? = null
     private var lastVoicedTimeMs: Long = 0L
+    private var sessionOriginMs: Long = 0L
     private var isAppInForeground: Boolean = false
+    private var lastBucketRecomputeMs: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -102,6 +115,12 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         preferences = prefs,
                         lockedStringId = updatedLocked,
+                        secondBuckets = VocalSessionTimeline.buildSecondBuckets(
+                            points = state.pitchHistory,
+                            a4Hz = prefs.a4Hz.toFloat(),
+                            toleranceCents = prefs.toleranceCents.toFloat(),
+                            snapDisplayEnabled = prefs.vocalSnapEnabled,
+                        ),
                     )
                 }
             }
@@ -113,7 +132,6 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
         if (tab == AppTab.TONE) {
             stopAudioCapture()
         } else {
-            // Avoid speaker-to-mic feedback when returning to live tuning
             if (_uiState.value.playingMidi != null) {
                 stopTone()
             }
@@ -142,6 +160,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
         if (willUnmute && _uiState.value.playingMidi != null) {
             stopTone()
         }
+        if (!willUnmute) vocalSnapper.reset()
         _uiState.update {
             it.copy(
                 isMicMuted = !willUnmute,
@@ -152,6 +171,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectInstrument(id: InstrumentId) {
+        vocalSnapper.reset()
         _uiState.update {
             it.copy(
                 lockedStringId = null,
@@ -172,14 +192,79 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleVocalSnap() {
+        val nextEnabled = !_uiState.value.preferences.vocalSnapEnabled
+        vocalSnapper.reset()
+        _uiState.update { state ->
+            val updatedPrefs = state.preferences.copy(vocalSnapEnabled = nextEnabled)
+            state.copy(
+                preferences = updatedPrefs,
+                secondBuckets = VocalSessionTimeline.buildSecondBuckets(
+                    points = state.pitchHistory,
+                    a4Hz = updatedPrefs.a4Hz.toFloat(),
+                    toleranceCents = updatedPrefs.toleranceCents.toFloat(),
+                    snapDisplayEnabled = nextEnabled,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            preferencesRepo.setVocalSnapEnabled(nextEnabled)
+        }
+    }
+
+    fun updateVocalSnapStrength(strength: VocalSnapStrength) {
+        vocalSnapper.reset()
+        _uiState.update {
+            it.copy(preferences = it.preferences.copy(vocalSnapStrength = strength))
+        }
+        viewModelScope.launch {
+            preferencesRepo.setVocalSnapStrength(strength)
+        }
+    }
+
     fun toggleGraphPause() {
         _uiState.update { it.copy(isGraphPaused = !it.isGraphPaused) }
     }
 
+    fun setGraphWindowSeconds(seconds: Int) {
+        val clamped = when {
+            seconds <= 10 -> 10
+            seconds <= 30 -> 30
+            else -> 60
+        }
+        _uiState.update { it.copy(graphWindowSeconds = clamped) }
+    }
+
+    fun selectInspectTime(elapsedSec: Float) {
+        _uiState.update { state ->
+            val visibleStart = (state.sessionElapsedSec - state.graphWindowSeconds).coerceAtLeast(0f)
+            val nextWindow = if (elapsedSec < visibleStart) {
+                val needed = state.sessionElapsedSec - elapsedSec + 1f
+                if (needed <= 30f) 30 else 60
+            } else {
+                state.graphWindowSeconds
+            }
+            state.copy(
+                selectedTimestampSec = elapsedSec,
+                graphWindowSeconds = nextWindow,
+            )
+        }
+    }
+
+    fun clearInspection() {
+        _uiState.update { it.copy(selectedTimestampSec = null) }
+    }
+
     fun clearGraphHistory() {
+        sessionOriginMs = 0L
+        lastBucketRecomputeMs = 0L
+        vocalSnapper.reset()
         _uiState.update {
             it.copy(
+                sessionElapsedSec = 0f,
+                selectedTimestampSec = null,
                 pitchHistory = emptyList(),
+                secondBuckets = emptyList(),
                 lowestNote = null,
                 highestNote = null,
                 lastDetectedNote = null,
@@ -211,7 +296,6 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Mute mic temporarily while playing a reference tone inside tuner screen to avoid feedback
         if (current.currentTab != AppTab.TONE && current.isListening) {
             stopAudioCapture()
         }
@@ -277,7 +361,18 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateToleranceCents(cents: Int) {
-        _uiState.update { it.copy(preferences = it.preferences.copy(toleranceCents = cents)) }
+        _uiState.update { state ->
+            val updatedPrefs = state.preferences.copy(toleranceCents = cents)
+            state.copy(
+                preferences = updatedPrefs,
+                secondBuckets = VocalSessionTimeline.buildSecondBuckets(
+                    points = state.pitchHistory,
+                    a4Hz = updatedPrefs.a4Hz.toFloat(),
+                    toleranceCents = cents.toFloat(),
+                    snapDisplayEnabled = updatedPrefs.vocalSnapEnabled,
+                ),
+            )
+        }
         viewModelScope.launch { preferencesRepo.setToleranceCents(cents) }
     }
 
@@ -293,6 +388,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetSettings() {
         val defaults = TunerPreferences()
+        vocalSnapper.reset()
         toneEngine.setVolume(defaults.toneVolume)
         _uiState.update { it.copy(preferences = defaults, lockedStringId = null) }
         viewModelScope.launch { preferencesRepo.resetDefaults() }
@@ -319,8 +415,18 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
 
         captureJob = viewModelScope.launch {
             audioEngine.streamFrames(
-                minFreqHzProvider = { _uiState.value.activePreset.minFreqHz },
-                maxFreqHzProvider = { _uiState.value.activePreset.maxFreqHz },
+                minFreqHzProvider = {
+                    val s = _uiState.value
+                    if (s.currentTab == AppTab.VOCAL_GRAPH) 65f else s.activePreset.minFreqHz
+                },
+                maxFreqHzProvider = {
+                    val s = _uiState.value
+                    if (s.currentTab == AppTab.VOCAL_GRAPH) 1150f else s.activePreset.maxFreqHz
+                },
+                isVocalFocusedProvider = {
+                    val s = _uiState.value
+                    s.currentTab == AppTab.VOCAL_GRAPH || s.activePreset.isVocalMode
+                },
                 sensitivityProvider = { _uiState.value.preferences.sensitivity },
                 smoothingProvider = { _uiState.value.preferences.smoothing },
                 onFrame = { frame ->
@@ -341,6 +447,7 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopAudioCapture() {
         captureJob?.cancel()
         captureJob = null
+        vocalSnapper.reset()
         _uiState.update {
             it.copy(
                 isListening = false,
@@ -359,10 +466,21 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
         val a4 = state.preferences.a4Hz.toFloat()
         val preset = state.activePreset
         val tolerance = state.preferences.toleranceCents.toFloat()
+        val isVocalContext = state.activePreset.isVocalMode || state.currentTab == AppTab.VOCAL_GRAPH
+        val snapActive = state.preferences.vocalSnapEnabled && isVocalContext
+
+        if (frequencyHz > 0f && sessionOriginMs == 0L && !state.isGraphPaused) {
+            sessionOriginMs = timestampMs
+        }
+        val elapsedSec = if (sessionOriginMs > 0L) {
+            ((timestampMs - sessionOriginMs) / 1000f).coerceAtLeast(0f)
+        } else {
+            0f
+        }
 
         if (frequencyHz > 0f) {
             lastVoicedTimeMs = timestampMs
-            val detected = MusicTheory.analyzeFrequency(
+            val rawDetected = MusicTheory.analyzeFrequency(
                 frequencyHz = frequencyHz,
                 confidence = confidence,
                 rmsDb = rmsDb,
@@ -370,19 +488,64 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                 preset = preset,
                 lockedStringId = state.lockedStringId,
             )
-            val status = classifyStatus(detected.centsDeviation, tolerance)
+
+            // Always compute vocal snap candidate inside vocal context so toggling ON/OFF reveals history immediately
+            val snapResult = if (isVocalContext) {
+                vocalSnapper.process(rawDetected.continuousMidi, state.preferences.vocalSnapStrength)
+            } else {
+                null
+            }
+
+            val detected = if (snapActive && snapResult != null && snapResult.isSnapped) {
+                val snappedNote = MusicTheory.noteInfoFromMidi(snapResult.targetMidi, a4)
+                val rawFromSnapped = ((rawDetected.continuousMidi - snapResult.targetMidi) * 100f)
+                    .coerceIn(-75f, 75f)
+                rawDetected.copy(
+                    note = snappedNote,
+                    centsDeviation = 0f,
+                    rawCentsDeviation = rawFromSnapped,
+                    isVibratoSnapped = true,
+                )
+            } else {
+                rawDetected
+            }
+
+            val status = if (detected.isVibratoSnapped) {
+                TuningStatus.IN_TUNE
+            } else {
+                classifyStatus(detected.centsDeviation, tolerance)
+            }
+
+            val shouldRecomputeBuckets = (timestampMs - lastBucketRecomputeMs) >= 220L
+            if (shouldRecomputeBuckets) {
+                lastBucketRecomputeMs = timestampMs
+            }
 
             _uiState.update { current ->
                 val updatedHistory = if (!current.isGraphPaused) {
                     val next = current.pitchHistory + PitchHistoryPoint(
                         timestampMs = timestampMs,
-                        continuousMidi = detected.continuousMidi,
-                        centsDeviation = detected.centsDeviation.coerceIn(-50f, 50f),
+                        elapsedSec = elapsedSec,
+                        continuousMidi = rawDetected.continuousMidi,
+                        frequencyHz = rawDetected.frequencyHz,
+                        centsDeviation = rawDetected.centsDeviation.coerceIn(-50f, 50f),
                         isVoiced = true,
+                        snappedMidi = if (snapResult?.isSnapped == true) snapResult.targetMidi else null,
                     )
-                    trimHistory(next, timestampMs)
+                    VocalSessionTimeline.trimAndCap(next, elapsedSec)
                 } else {
                     current.pitchHistory
+                }
+
+                val updatedBuckets = if (!current.isGraphPaused && shouldRecomputeBuckets) {
+                    VocalSessionTimeline.buildSecondBuckets(
+                        points = updatedHistory,
+                        a4Hz = a4,
+                        toleranceCents = tolerance,
+                        snapDisplayEnabled = current.preferences.vocalSnapEnabled,
+                    )
+                } else {
+                    current.secondBuckets
                 }
 
                 val lowNote = if (!current.isGraphPaused) {
@@ -401,16 +564,20 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                     detectedPitch = detected,
                     rmsDb = rmsDb,
                     tuningStatus = status,
+                    sessionElapsedSec = if (!current.isGraphPaused && sessionOriginMs > 0L) elapsedSec else current.sessionElapsedSec,
                     pitchHistory = updatedHistory,
+                    secondBuckets = updatedBuckets,
                     lowestNote = lowNote,
                     highestNote = highNote,
                     lastDetectedNote = if (!current.isGraphPaused) detected.note else current.lastDetectedNote,
                 )
             }
         } else {
-            // Keep last note visible briefly for readability, fade back to idle after 1.6s silence
             val silentForMs = timestampMs - lastVoicedTimeMs
             val shouldClearStatus = silentForMs > 1600L
+            if (silentForMs > 450L) {
+                vocalSnapper.reset()
+            }
 
             _uiState.update { current ->
                 val updatedHistory = if (!current.isGraphPaused && current.pitchHistory.isNotEmpty()) {
@@ -418,34 +585,29 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
                     val next = if (lastPoint.isVoiced) {
                         current.pitchHistory + PitchHistoryPoint(
                             timestampMs = timestampMs,
+                            elapsedSec = elapsedSec,
                             continuousMidi = lastPoint.continuousMidi,
+                            frequencyHz = 0f,
                             centsDeviation = 0f,
                             isVoiced = false,
+                            snappedMidi = null,
                         )
                     } else {
                         current.pitchHistory
                     }
-                    trimHistory(next, timestampMs)
+                    VocalSessionTimeline.trimAndCap(next, elapsedSec)
                 } else {
                     current.pitchHistory
                 }
 
                 current.copy(
                     rmsDb = rmsDb,
+                    sessionElapsedSec = if (!current.isGraphPaused && sessionOriginMs > 0L) elapsedSec else current.sessionElapsedSec,
                     tuningStatus = if (shouldClearStatus) TuningStatus.IDLE else current.tuningStatus,
                     pitchHistory = updatedHistory,
                 )
             }
         }
-    }
-
-    private fun trimHistory(
-        list: List<PitchHistoryPoint>,
-        nowMs: Long,
-        windowMs: Long = 10_500L,
-    ): List<PitchHistoryPoint> {
-        val cutoff = nowMs - windowMs
-        return list.filter { it.timestampMs >= cutoff }.takeLast(320)
     }
 
     private fun classifyStatus(cents: Float, tolerance: Float): TuningStatus {

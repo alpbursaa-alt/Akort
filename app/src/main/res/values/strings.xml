@@ -64,14 +64,26 @@
     <!-- Vocal Graph -->
     <string name="graph_title">Canlı Ses Grafiği</string>
     <string name="graph_empty_title">Sesiniz Grafikte Görünecek</string>
-    <string name="graph_empty_hint">Mırıldanın, şarkı söyleyin veya bir nota verin. Çizgi renkleri akort doğruluğunu gösterir.</string>
+    <string name="graph_empty_hint">Mırıldanın, şarkı söyleyin veya bir nota verin. Grafikte ve alt listede her saniyedeki notanızı inceleyebilirsiniz.</string>
     <string name="graph_stat_lowest">En Pes</string>
     <string name="graph_stat_highest">En Tiz</string>
     <string name="graph_stat_last">Son Nota</string>
     <string name="graph_legend_in_tune">Tam</string>
     <string name="graph_legend_near">Yakın</string>
     <string name="graph_legend_off">Uzak</string>
-    <string name="graph_range_hint">Son 10 saniye</string>
+    <string name="graph_range_hint">Son %1$d saniye</string>
+    <string name="graph_window_10s">10 sn</string>
+    <string name="graph_window_30s">30 sn</string>
+    <string name="graph_window_60s">60 sn</string>
+    <string name="graph_session_time">Oturum %1$s</string>
+    <string name="graph_inspect_label">Seçili An</string>
+    <string name="graph_inspect_hint">İncelemek için grafiğe dokunun veya sürükleyin</string>
+    <string name="graph_return_live">Canlıya Dön</string>
+    <string name="graph_timeline_title">Saniye Saniye Zaman Çizelgesi</string>
+    <string name="graph_timeline_empty">Konuştukça veya söyledikçe her saniyedeki baskın nota burada listelenir.</string>
+    <string name="graph_accuracy_in_tune">Tam</string>
+    <string name="graph_accuracy_near">Yakın</string>
+    <string name="graph_accuracy_off">Uzak</string>
 
     <!-- Tone Generator -->
     <string name="tone_title">Referans Ton Üretici</string>
@@ -98,6 +110,15 @@
     <string name="settings_smoothing_fast">Hızlı</string>
     <string name="settings_smoothing_balanced">Dengeli</string>
     <string name="settings_smoothing_steady">Sakin</string>
+    <string name="settings_vocal_snap_title">Vokal Notaya Sabitleme (Vibrato)</string>
+    <string name="settings_vocal_snap_desc">Vokal modunda ve Ses Grafiğinde vibrato salınımını en yakın notaya sabitler, ham ses izini grafikte silik olarak korur.</string>
+    <string name="settings_vocal_snap_soft">Yumuşak</string>
+    <string name="settings_vocal_snap_balanced">Dengeli</string>
+    <string name="settings_vocal_snap_strong">Güçlü</string>
+    <string name="vocal_snap_chip_label">Notaya Sabitle (Vibrato)</string>
+    <string name="vocal_snap_badge_format">Sabitlendi · Ham: %1$s</string>
+    <string name="vocal_snap_raw_legend">Ham İz</string>
+    <string name="vocal_snap_snapped_legend">Sabit Nota</string>
     <string name="settings_reset">Varsayılana Dön</string>
     <string name="settings_mic_error">Mikrofon başlatılamadı. Başka bir uygulama mikrofonu kullanıyor olabilir.</string>
 

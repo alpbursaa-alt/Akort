@@ -24,6 +24,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -37,6 +39,7 @@ import com.example.R
 import com.example.audio.MicSensitivity
 import com.example.audio.MusicTheory
 import com.example.audio.NeedleSmoothing
+import com.example.audio.VocalSnapStrength
 import com.example.data.TunerPreferences
 import com.example.ui.theme.AkortTheme
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -50,6 +53,8 @@ fun SettingsBottomSheet(
     onToleranceChanged: (Int) -> Unit,
     onSensitivityChanged: (MicSensitivity) -> Unit,
     onSmoothingChanged: (NeedleSmoothing) -> Unit,
+    onToggleVocalSnap: () -> Unit,
+    onVocalSnapStrengthChanged: (VocalSnapStrength) -> Unit,
     onResetDefaults: () -> Unit,
 ) {
     val studio = AkortTheme.studio
@@ -227,6 +232,61 @@ fun SettingsBottomSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("smoothing_${speed.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+
+            // Vocal Note Snap (Vibrato Stabilization) add-on
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_vocal_snap_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_vocal_snap_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = preferences.vocalSnapEnabled,
+                        onCheckedChange = { onToggleVocalSnap() },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = studio.surfaceDeep,
+                            checkedTrackColor = studio.inTune,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            uncheckedTrackColor = studio.surfaceElevated,
+                        ),
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .testTag("settings_vocal_snap_switch"),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(
+                        VocalSnapStrength.SOFT to R.string.settings_vocal_snap_soft,
+                        VocalSnapStrength.BALANCED to R.string.settings_vocal_snap_balanced,
+                        VocalSnapStrength.STRONG to R.string.settings_vocal_snap_strong,
+                    ).forEach { (strength, labelRes) ->
+                        StudioSettingChip(
+                            label = stringResource(labelRes),
+                            selected = preferences.vocalSnapStrength == strength,
+                            onClick = { onVocalSnapStrengthChanged(strength) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("vocal_snap_strength_${strength.name.lowercase()}"),
                         )
                     }
                 }

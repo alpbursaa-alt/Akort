@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -12,6 +13,7 @@ import com.example.audio.InstrumentId
 import com.example.audio.MicSensitivity
 import com.example.audio.MusicTheory
 import com.example.audio.NeedleSmoothing
+import com.example.audio.VocalSnapStrength
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,6 +26,8 @@ data class TunerPreferences(
     val smoothing: NeedleSmoothing = NeedleSmoothing.BALANCED,
     val instrumentId: InstrumentId = InstrumentId.CHROMATIC,
     val toneVolume: Float = 0.72f,
+    val vocalSnapEnabled: Boolean = false,
+    val vocalSnapStrength: VocalSnapStrength = VocalSnapStrength.BALANCED,
 )
 
 class TunerPreferencesRepository(private val context: Context) {
@@ -34,6 +38,8 @@ class TunerPreferencesRepository(private val context: Context) {
         val SMOOTHING = stringPreferencesKey("smoothing")
         val INSTRUMENT_ID = stringPreferencesKey("instrument_id")
         val TONE_VOLUME = floatPreferencesKey("tone_volume")
+        val VOCAL_SNAP_ENABLED = booleanPreferencesKey("vocal_snap_enabled")
+        val VOCAL_SNAP_STRENGTH = stringPreferencesKey("vocal_snap_strength")
     }
 
     val preferences: Flow<TunerPreferences> = context.tunerDataStore.data.map { prefs ->
@@ -51,6 +57,10 @@ class TunerPreferencesRepository(private val context: Context) {
                 ?.let { runCatching { InstrumentId.valueOf(it) }.getOrNull() }
                 ?: InstrumentId.CHROMATIC,
             toneVolume = (prefs[Keys.TONE_VOLUME] ?: 0.72f).coerceIn(0f, 1f),
+            vocalSnapEnabled = prefs[Keys.VOCAL_SNAP_ENABLED] ?: false,
+            vocalSnapStrength = prefs[Keys.VOCAL_SNAP_STRENGTH]
+                ?.let { runCatching { VocalSnapStrength.valueOf(it) }.getOrNull() }
+                ?: VocalSnapStrength.BALANCED,
         )
     }
 
@@ -76,6 +86,14 @@ class TunerPreferencesRepository(private val context: Context) {
 
     suspend fun setToneVolume(volume: Float) {
         context.tunerDataStore.edit { it[Keys.TONE_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    suspend fun setVocalSnapEnabled(enabled: Boolean) {
+        context.tunerDataStore.edit { it[Keys.VOCAL_SNAP_ENABLED] = enabled }
+    }
+
+    suspend fun setVocalSnapStrength(strength: VocalSnapStrength) {
+        context.tunerDataStore.edit { it[Keys.VOCAL_SNAP_STRENGTH] = strength.name }
     }
 
     suspend fun resetDefaults() {

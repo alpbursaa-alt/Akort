@@ -60,6 +60,8 @@ data class DetectedPitch(
     val confidence: Float,
     val rmsDb: Float,
     val matchedString: StringTarget? = null,
+    val rawCentsDeviation: Float = centsDeviation,
+    val isVibratoSnapped: Boolean = false,
     val timestampMs: Long = System.currentTimeMillis(),
 )
 

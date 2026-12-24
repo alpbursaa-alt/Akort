@@ -32,7 +32,10 @@ enum class NeedleSmoothing(val alpha: Float, val medianWindow: Int) {
 
 /**
  * Low-latency AudioRecord capture pipeline running on Dispatchers.Default.
- * Includes median spike rejection and exponential smoothing for rock-solid needle stability.
+ * Integrates:
+ * - VocalSignalProcessor (DC block, Biquad band-pass, ZCR breath rejection, adaptive noise floor)
+ * - Enhanced multi-candidate YinPitchDetector with octave continuity tracking
+ * - Vibrato-friendly adaptive EMA + median smoothing
  */
 class AudioInputEngine(
     private val sampleRate: Int = 44100,
@@ -42,6 +45,7 @@ class AudioInputEngine(
     suspend fun streamFrames(
         minFreqHzProvider: () -> Float,
         maxFreqHzProvider: () -> Float,
+        isVocalFocusedProvider: () -> Boolean,
         sensitivityProvider: () -> MicSensitivity,
         smoothingProvider: () -> NeedleSmoothing,
         onFrame: (AudioFrame) -> Unit,
@@ -65,14 +69,17 @@ class AudioInputEngine(
             return@withContext
         }
 
+        val signalProcessor = VocalSignalProcessor(sampleRate)
         val detector = YinPitchDetector(sampleRate, windowSize)
         val hopBuffer = ShortArray(hopSize)
         val ringBuffer = ShortArray(windowSize)
+        val filteredBuffer = FloatArray(windowSize)
         var ringFilled = 0
 
         val recentFreqs = ArrayDeque<Float>(8)
         var smoothedFreq = -1f
         var missedFrames = 0
+        var consecutiveValid = 0
 
         try {
             audioRecord.startRecording()
@@ -80,7 +87,6 @@ class AudioInputEngine(
                 val read = audioRecord.read(hopBuffer, 0, hopSize)
                 if (read <= 0) continue
 
-                // Slide ring buffer forward with new hop samples
                 if (read >= windowSize) {
                     System.arraycopy(hopBuffer, read - windowSize, ringBuffer, 0, windowSize)
                     ringFilled = windowSize
@@ -95,43 +101,85 @@ class AudioInputEngine(
 
                 val sensitivity = sensitivityProvider()
                 val smoothing = smoothingProvider()
-                val raw = detector.detect(
+                val isVocalFocused = isVocalFocusedProvider()
+
+                val metrics = signalProcessor.preprocess(
                     pcm16 = ringBuffer,
                     length = windowSize,
-                    minFreqHz = minFreqHzProvider(),
-                    maxFreqHz = maxFreqHzProvider(),
-                    threshold = sensitivity.yinThreshold,
+                    outBuffer = filteredBuffer,
+                    baseGateDb = sensitivity.rmsDbGate,
+                    isVocalFocused = isVocalFocused,
                 )
 
                 val now = System.currentTimeMillis()
-                val hasValidSignal = raw.frequencyHz > 0f && raw.rmsDb >= sensitivity.rmsDbGate
+                val passVad = metrics.isAboveDynamicGate && !metrics.isSpeechLikeNoise
 
-                if (hasValidSignal) {
+                val raw = if (passVad) {
+                    detector.detectFromNormalized(
+                        samples = filteredBuffer,
+                        length = windowSize,
+                        rmsDb = metrics.rmsDb,
+                        minFreqHz = minFreqHzProvider(),
+                        maxFreqHz = maxFreqHzProvider(),
+                        threshold = sensitivity.yinThreshold,
+                        previousFreqHz = smoothedFreq,
+                        strictHarmonicity = isVocalFocused,
+                    )
+                } else {
+                    RawPitchEstimate(-1f, 0f, metrics.rmsDb)
+                }
+
+                if (raw.frequencyHz > 0f) {
                     missedFrames = 0
+                    consecutiveValid++
+
+                    // Require 2 consecutive voiced frames before locking from silence to suppress transient clicks
+                    val readyToEmit = smoothedFreq > 0f || consecutiveValid >= 2 || !isVocalFocused
                     recentFreqs.addLast(raw.frequencyHz)
                     while (recentFreqs.size > smoothing.medianWindow) {
                         recentFreqs.removeFirst()
                     }
                     val median = computeMedian(recentFreqs)
 
-                    // Snap immediately on large pitch jump (e.g. switching strings or singing a new note)
-                    smoothedFreq = if (smoothedFreq <= 0f || abs(median - smoothedFreq) / smoothedFreq > 0.035f) {
-                        median
-                    } else {
-                        smoothedFreq + smoothing.alpha * (median - smoothedFreq)
-                    }
+                    val relDiff = if (smoothedFreq > 0f) abs(median - smoothedFreq) / smoothedFreq else 1f
+                    // Reject single-frame wild octave spike if previous pitch was already stable
+                    val isLikelyGlitch = smoothedFreq > 0f &&
+                        raw.confidence < 0.80f &&
+                        (median / smoothedFreq in 1.90f..2.10f || median / smoothedFreq in 0.47f..0.53f)
 
-                    onFrame(
-                        AudioFrame(
-                            frequencyHz = smoothedFreq,
-                            confidence = raw.confidence,
-                            rmsDb = raw.rmsDb,
-                            timestampMs = now,
+                    if (!isLikelyGlitch && readyToEmit) {
+                        smoothedFreq = when {
+                            smoothedFreq <= 0f || relDiff > 0.04f -> median
+                            // Vibrato-friendly faster alpha when voice moves moderately (1-4%)
+                            isVocalFocused && relDiff > 0.012f -> {
+                                smoothedFreq + maxOf(smoothing.alpha, 0.42f) * (median - smoothedFreq)
+                            }
+                            else -> smoothedFreq + smoothing.alpha * (median - smoothedFreq)
+                        }
+
+                        onFrame(
+                            AudioFrame(
+                                frequencyHz = smoothedFreq,
+                                confidence = raw.confidence,
+                                rmsDb = metrics.rmsDb,
+                                timestampMs = now,
+                            )
                         )
-                    )
+                    } else {
+                        onFrame(
+                            AudioFrame(
+                                frequencyHz = -1f,
+                                confidence = 0f,
+                                rmsDb = metrics.rmsDb,
+                                timestampMs = now,
+                            )
+                        )
+                    }
                 } else {
                     missedFrames++
-                    if (missedFrames >= 5) {
+                    consecutiveValid = 0
+                    val releaseThreshold = if (isVocalFocused) 4 else 5
+                    if (missedFrames >= releaseThreshold) {
                         recentFreqs.clear()
                         smoothedFreq = -1f
                     }
@@ -139,7 +187,7 @@ class AudioInputEngine(
                         AudioFrame(
                             frequencyHz = -1f,
                             confidence = 0f,
-                            rmsDb = raw.rmsDb,
+                            rmsDb = metrics.rmsDb,
                             timestampMs = now,
                         )
                     )
@@ -181,7 +229,6 @@ class AudioInputEngine(
                 }
                 record.release()
             } catch (_: Throwable) {
-                // Try next audio source
             }
         }
         return null
