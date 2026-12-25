@@ -1,6 +1,8 @@
 package com.example.audio
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.sqrt
 
@@ -24,6 +26,9 @@ class YinPitchDetector(
     private val halfBuffer = bufferSize / 2
     private val floatBuffer = FloatArray(bufferSize)
     private val diffBuffer = FloatArray(halfBuffer)
+    private val hannWindow = FloatArray(bufferSize) { i ->
+        if (bufferSize <= 1) 1f else (0.5 * (1.0 - cos(2.0 * PI * i / (bufferSize - 1)))).toFloat()
+    }
 
     private data class LagCandidate(
         val tau: Int,
@@ -167,8 +172,10 @@ class YinPitchDetector(
             }
         }
 
-        // Step 4: Intelligent candidate selection favoring true fundamental & avoiding octave jumps
+        // Step 4: Intelligent candidate selection favoring true fundamental & avoiding 1- or 2-octave jumps
         val chosen = selectBestCandidate(
+            samples = samples,
+            length = count,
             candidates = candidates,
             threshold = threshold,
             previousFreqHz = previousFreqHz,
@@ -192,10 +199,13 @@ class YinPitchDetector(
     }
 
     /**
-     * Prevents octave-up errors when the 2nd harmonic is stronger than the fundamental (common in human voice)
-     * and rewards smooth continuity with the previous detected pitch.
+     * Prevents 1-octave and 2-octave-up errors when the 2nd, 3rd, or 4th harmonic is stronger than
+     * the fundamental (very common in human voice), using Hann-windowed Goertzel odd-partial
+     * verification plus multi-octave continuity scoring against the previous detected pitch.
      */
     private fun selectBestCandidate(
+        samples: FloatArray,
+        length: Int,
         candidates: List<LagCandidate>,
         threshold: Float,
         previousFreqHz: Float,
@@ -205,24 +215,51 @@ class YinPitchDetector(
             ?: candidates.minByOrNull { it.cmndf }!!
 
         var best = firstGood
+        val bestPower = goertzelPower(samples, length, best.frequencyHz).coerceAtLeast(1e-9)
 
-        // Check sub-harmonic (lower octave: ~2x lag, ~0.5x freq):
-        // A true fundamental T also repeats at 2T with the SAME cmndf, so only switch to 2T when
-        // 2T is STRICTLY more periodic (lower cmndf) than T — which indicates T was an octave-up harmonic lock!
-        val lowerOctave = candidates
-            .filter { cand ->
-                val ratio = cand.tau.toFloat() / best.tau.toFloat()
-                ratio in 1.88f..2.12f &&
-                    cand.cmndf < best.cmndf - 0.015f &&
-                    cand.cmndf < 0.25f
+        // Check longer lags in descending harmonic order (4x = 2 octaves down, 3x = twelfth, 2x = 1 octave down)
+        // so locking onto a strong 4th harmonic drops cleanly all the way to the true fundamental.
+        val harmonicChecks = listOf(
+            4 to (3.76f..4.24f),
+            3 to (2.82f..3.18f),
+            2 to (1.88f..2.12f),
+        )
+        for ((mult, ratioRange) in harmonicChecks) {
+            val subCand = candidates
+                .filter { cand ->
+                    val ratio = cand.tau.toFloat() / best.tau.toFloat()
+                    ratio in ratioRange && cand.cmndf < 0.28f
+                }
+                .minByOrNull { it.cmndf }
+                ?: continue
+
+            val subStrictlyMorePeriodic = subCand.cmndf < best.cmndf - 0.015f
+            val subPartialEnergy = subHarmonicOddEnergy(samples, length, subCand.frequencyHz, mult)
+            val hasRealLowerHarmonicSeries = (subPartialEnergy / bestPower) >= 0.045
+
+            if (subStrictlyMorePeriodic || hasRealLowerHarmonicSeries) {
+                best = subCand
+                break
             }
-            .minByOrNull { it.cmndf }
-        if (lowerOctave != null) {
-            best = lowerOctave
         }
 
-        // Also rescue octave-up errors when the very first dip below threshold was a strong 2nd harmonic
-        // whose CMNDF is noticeably higher than a much cleaner fundamental candidate at ~2x lag
+        // Also run a secondary 2x check after stepping down once (e.g. 4x -> 2x -> 1x)
+        val extraLower = candidates
+            .filter { cand ->
+                val ratio = cand.tau.toFloat() / best.tau.toFloat()
+                ratio in 1.88f..2.12f && cand.cmndf < 0.28f
+            }
+            .minByOrNull { it.cmndf }
+        if (extraLower != null) {
+            val curPower = goertzelPower(samples, length, best.frequencyHz).coerceAtLeast(1e-9)
+            val extraPartial = subHarmonicOddEnergy(samples, length, extraLower.frequencyHz, 2)
+            if (extraLower.cmndf < best.cmndf - 0.015f || (extraPartial / curPower) >= 0.045) {
+                best = extraLower
+            }
+        }
+
+        // Rescue octave-up errors when the very first dip below threshold was noticeably noisier than
+        // a much cleaner fundamental candidate elsewhere in the CMNDF curve.
         if (firstGood.cmndf > 0.04f) {
             val cleanest = candidates.minByOrNull { it.cmndf }
             if (cleanest != null && cleanest.cmndf < best.cmndf * 0.55f) {
@@ -230,15 +267,20 @@ class YinPitchDetector(
             }
         }
 
-        // If we have a recent stable pitch, check if another strong candidate matches smoothly (anti-jump)
+        // Multi-octave & harmonic anti-jump continuity against recent stable pitch
         if (previousFreqHz > 0f) {
-            val bestRatioToPrev = best.frequencyHz / previousFreqHz
-            val isOctaveJump = (bestRatioToPrev in 1.88f..2.12f) || (bestRatioToPrev in 0.47f..0.53f)
-            if (isOctaveJump) {
+            val r = best.frequencyHz / previousFreqHz
+            val isHarmonicJump = (r in 1.85f..2.15f) ||
+                (r in 0.46f..0.54f) ||
+                (r in 2.80f..3.20f) ||
+                (r in 0.31f..0.36f) ||
+                (r in 3.70f..4.35f) ||
+                (r in 0.23f..0.27f)
+            if (isHarmonicJump) {
                 val continuous = candidates.minByOrNull { abs(it.frequencyHz - previousFreqHz) }
                 if (continuous != null) {
                     val closeness = abs(continuous.frequencyHz - previousFreqHz) / previousFreqHz
-                    if (closeness < 0.10f && continuous.cmndf <= (best.cmndf + 0.06f).coerceAtMost(0.24f)) {
+                    if (closeness < 0.12f && continuous.cmndf <= (best.cmndf + 0.09f).coerceAtMost(0.28f)) {
                         best = continuous
                     }
                 }
@@ -246,6 +288,50 @@ class YinPitchDetector(
         }
 
         return best
+    }
+
+    /**
+     * Measures energy at partials of [subFreqHz] that are NOT integer multiples of (mult * subFreqHz).
+     * A real tone at (mult * subFreqHz) has near-zero energy at these frequencies; a lower fundamental
+     * whose upper harmonic happened to lock YIN has substantial energy here.
+     */
+    private fun subHarmonicOddEnergy(
+        samples: FloatArray,
+        length: Int,
+        subFreqHz: Float,
+        mult: Int,
+    ): Double {
+        val nyquistLimit = sampleRate * 0.45f
+        val partials = when (mult) {
+            4 -> intArrayOf(1, 2, 3, 5)
+            3 -> intArrayOf(1, 2, 4)
+            else -> intArrayOf(1, 3)
+        }
+        var total = 0.0
+        for (p in partials) {
+            val f = subFreqHz * p
+            if (f > 20f && f < nyquistLimit) {
+                total += goertzelPower(samples, length, f)
+            }
+        }
+        return total
+    }
+
+    private fun goertzelPower(samples: FloatArray, length: Int, targetFreqHz: Float): Double {
+        val n = minOf(length, hannWindow.size)
+        if (n <= 4) return 0.0
+        val omega = 2.0 * PI * targetFreqHz / sampleRate
+        val coeff = 2.0 * cos(omega)
+        var s1 = 0.0
+        var s2 = 0.0
+        for (i in 0 until n) {
+            val windowed = samples[i] * hannWindow[i]
+            val s0 = windowed + coeff * s1 - s2
+            s2 = s1
+            s1 = s0
+        }
+        val power = s1 * s1 + s2 * s2 - coeff * s1 * s2
+        return if (power > 0.0) power else 0.0
     }
 
     private fun parabolicInterpolation(array: FloatArray, tau: Int, minTau: Int, maxTau: Int): Float {

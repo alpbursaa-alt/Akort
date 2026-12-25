@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -706,6 +707,51 @@ private fun LiveTimeNoteCanvas(
         val gucluDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
         val labelStep = if (midiRange > 16f) 2 else 1
         val makamReady = makamEstimation.isReady
+
+        // Subtle background region shading for lower (alt) and upper (üst) çeşni bands per octave
+        if (makamReady && makamEstimation.kararPitchClass >= 0) {
+            val kararPc = makamEstimation.kararPitchClass
+            val splitOffset = makamEstimation.splitSemitoneOffset.coerceIn(1, 11)
+            val baseOctaveStart = (floor(minMidi / 12f).toInt() - 1) * 12 + kararPc
+            var octaveKarar = baseOctaveStart
+            while (octaveKarar <= maxMidi.roundToInt() + 12) {
+                val pivotMidi = octaveKarar + splitOffset
+                val nextKarar = octaveKarar + 12
+
+                fun drawMidiBand(fromMidi: Float, toMidi: Float, color: Color) {
+                    val clampedLow = fromMidi.coerceIn(minMidi, maxMidi)
+                    val clampedHigh = toMidi.coerceIn(minMidi, maxMidi)
+                    if (clampedHigh <= clampedLow) return
+                    val yTop = topPad + chartH * (1f - (clampedHigh - minMidi) / midiRange)
+                    val yBottom = topPad + chartH * (1f - (clampedLow - minMidi) / midiRange)
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(leftPad, yTop),
+                        size = Size(chartW, (yBottom - yTop).coerceAtLeast(0f)),
+                    )
+                }
+
+                // Alt çeşni band (karar -> pivot) in faint emerald
+                drawMidiBand(octaveKarar.toFloat(), pivotMidi.toFloat(), studio.inTune.copy(alpha = 0.055f))
+                // Üst çeşni band (pivot -> upper karar) in faint ice blue
+                drawMidiBand(pivotMidi.toFloat(), nextKarar.toFloat(), studio.infoAccent.copy(alpha = 0.055f))
+
+                // If pivot pitch differs from güçlü pitch (e.g. Hüzzam / Segâh), draw a subtle divider
+                val pivotPc = ((pivotMidi % 12) + 12) % 12
+                if (pivotPc != makamEstimation.gucluPitchClass && pivotMidi.toFloat() in minMidi..maxMidi) {
+                    val py = topPad + chartH * (1f - (pivotMidi - minMidi) / midiRange)
+                    drawLine(
+                        color = studio.nearTune.copy(alpha = 0.34f),
+                        start = Offset(leftPad, py),
+                        end = Offset(size.width - rightPad, py),
+                        strokeWidth = 1.4f,
+                        pathEffect = dashEffect,
+                    )
+                }
+
+                octaveKarar += 12
+            }
+        }
 
         // Horizontal semitone grid lines with Turkish makam degree highlights
         var midi = minMidi.roundToInt()

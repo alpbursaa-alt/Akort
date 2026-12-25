@@ -146,6 +146,22 @@
     <string name="makam_huzzam">Hüzzam</string>
     <string name="makam_segah">Segâh</string>
 
+    <string name="cesni_rast_4">Rast 4\'lü</string>
+    <string name="cesni_rast_5">Rast 5\'li</string>
+    <string name="cesni_hicaz_4">Hicaz 4\'lü</string>
+    <string name="cesni_hicaz_5">Hicaz 5\'li</string>
+    <string name="cesni_ussak_4">Uşşak 4\'lü</string>
+    <string name="cesni_kurdi_4">Kürdî 4\'lü</string>
+    <string name="cesni_buselik_5">Bûselik 5\'li</string>
+    <string name="cesni_huseyni_5">Hüseynî 5\'li</string>
+    <string name="cesni_saba_4">Sabâ 4\'lü</string>
+    <string name="cesni_huzzam_5">Hüzzam 5\'li</string>
+    <string name="cesni_segah_4">Segâh 4\'lü</string>
+    <string name="makam_cesni_lower_role">Alt</string>
+    <string name="makam_cesni_upper_role">Üst</string>
+    <string name="makam_legend_lower_region">Alt Çeşni</string>
+    <string name="makam_legend_upper_region">Üst Çeşni</string>
+
     <!-- Content descriptions -->
     <string name="cd_play_string_tone">%1$s referans sesini çal</string>
     <string name="cd_tuner_gauge">Analog akort kadranı, sapma %1$d sent</string>

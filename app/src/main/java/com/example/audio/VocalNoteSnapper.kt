@@ -62,7 +62,30 @@ class VocalNoteSnapper {
             return VocalSnapResult(targetMidi = currentLatch, isSnapped = true)
         }
 
-        // Large jump (> 1.25 semitones) switches immediately without waiting for hold frames
+        // Very large jump (>= 9.5 semitones, e.g., 1- or 2-octave harmonic glitch):
+        // require sustained confirmation before snapping to the new octave.
+        if (centsFromLatch >= 950f) {
+            if (pendingMidi == nearestMidi) {
+                pendingCount++
+            } else {
+                pendingMidi = nearestMidi
+                pendingCount = 1
+            }
+            val octaveHoldFrames = if (strength == VocalSnapStrength.STRONG) 5 else 4
+            return if (pendingCount >= octaveHoldFrames) {
+                latchedMidi = nearestMidi
+                pendingMidi = null
+                pendingCount = 0
+                VocalSnapResult(
+                    targetMidi = nearestMidi,
+                    isSnapped = rawCentsFromNearest <= strength.snapWindowCents,
+                )
+            } else {
+                VocalSnapResult(targetMidi = currentLatch, isSnapped = true)
+            }
+        }
+
+        // Normal melodic leap (1.25 to 9.5 semitones) switches quickly without waiting for octave hold
         if (centsFromLatch > 125f) {
             latchedMidi = nearestMidi
             pendingMidi = null

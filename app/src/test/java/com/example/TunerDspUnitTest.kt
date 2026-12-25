@@ -237,6 +237,87 @@ class TunerDspUnitTest {
         assertEquals(5.33f, bucket.avgCentsDeviation, 0.1f)
     }
 
+    @Test
+    fun yinDetector_recoversFundamentalWhenFourthHarmonicDominates() {
+        val sampleRate = 44100
+        val bufferSize = 4096
+        val processor = VocalSignalProcessor(sampleRate)
+        val detector = YinPitchDetector(sampleRate, bufferSize)
+        val filtered = FloatArray(bufferSize)
+
+        // Male A2 (110 Hz) where the 4th harmonic (440 Hz, 2 octaves up!) is the loudest component
+        val strongFourthHarmonicVoice = ShortArray(bufferSize) { i ->
+            val t = i.toDouble() / sampleRate
+            val value = 0.20 * sin(2.0 * PI * 110.0 * t) +
+                0.35 * sin(2.0 * PI * 220.0 * t) +
+                0.45 * sin(2.0 * PI * 330.0 * t) +
+                0.90 * sin(2.0 * PI * 440.0 * t)
+            (value * 11000.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        val metrics = processor.preprocess(strongFourthHarmonicVoice, bufferSize, filtered, -52f, isVocalFocused = true)
+        val estimate = detector.detectFromNormalized(
+            samples = filtered,
+            length = bufferSize,
+            rmsDb = metrics.rmsDb,
+            minFreqHz = 65f,
+            maxFreqHz = 1150f,
+            threshold = 0.16f,
+        )
+        assertTrue(
+            "Expected fundamental A2 ~110 Hz instead of 2-octave-high 440 Hz, got $estimate",
+            abs(estimate.frequencyHz - 110f) < 2.0f,
+        )
+
+        // With previous pitch already anchored near 110 Hz, continuity must keep it locked on A2
+        val weakFundamentalVoice = ShortArray(bufferSize) { i ->
+            val t = i.toDouble() / sampleRate
+            val value = 0.18 * sin(2.0 * PI * 110.0 * t) +
+                0.55 * sin(2.0 * PI * 220.0 * t) +
+                0.85 * sin(2.0 * PI * 440.0 * t)
+            (value * 11000.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+        val m2 = processor.preprocess(weakFundamentalVoice, bufferSize, filtered, -52f, isVocalFocused = true)
+        val e2 = detector.detectFromNormalized(
+            samples = filtered,
+            length = bufferSize,
+            rmsDb = m2.rmsDb,
+            minFreqHz = 65f,
+            maxFreqHz = 1150f,
+            threshold = 0.16f,
+            previousFreqHz = 110f,
+        )
+        assertTrue(
+            "Expected continuity lock on A2 ~110 Hz, got $e2",
+            abs(e2.frequencyHz - 110f) < 2.0f,
+        )
+    }
+
+    @Test
+    fun vocalNoteSnapper_rejectsShortTwoOctaveGlitchButFollowsSustainedLeap() {
+        val snapper = VocalNoteSnapper()
+        // Lock onto A3 (MIDI 57)
+        val locked = snapper.process(57.02f, VocalSnapStrength.BALANCED)
+        assertEquals(57, locked.targetMidi)
+        assertTrue(locked.isSnapped)
+
+        // 3 consecutive glitch frames 2 octaves higher (A5 = MIDI 81) must NOT flip the latch
+        val g1 = snapper.process(81.0f, VocalSnapStrength.BALANCED)
+        val g2 = snapper.process(81.0f, VocalSnapStrength.BALANCED)
+        val g3 = snapper.process(81.0f, VocalSnapStrength.BALANCED)
+        assertEquals("Frame 1 of 2-octave spike must be held at A3", 57, g1.targetMidi)
+        assertEquals("Frame 2 of 2-octave spike must be held at A3", 57, g2.targetMidi)
+        assertEquals("Frame 3 of 2-octave spike must be held at A3", 57, g3.targetMidi)
+
+        // 4th consecutive frame confirms a genuine sustained leap to A5 (81)
+        val confirmed = snapper.process(81.0f, VocalSnapStrength.BALANCED)
+        assertEquals(81, confirmed.targetMidi)
+        assertTrue(confirmed.isSnapped)
+
+        // Moderate melodic leap (e.g. +3 semitones, A5 -> C6) still switches immediately
+        val melodic = snapper.process(84.0f, VocalSnapStrength.BALANCED)
+        assertEquals(84, melodic.targetMidi)
+    }
+
     private fun synthesizeHarmonicTone(freqHz: Float, sampleRate: Int, length: Int): ShortArray {
         return ShortArray(length) { i ->
             val t = i.toDouble() / sampleRate

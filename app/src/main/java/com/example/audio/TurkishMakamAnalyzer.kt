@@ -18,6 +18,14 @@ enum class MakamId {
     SEGAH,
 }
 
+data class MakamCesni(
+    @StringRes val nameRes: Int,
+    /** Inclusive start index into the 8-note scale (0..7). */
+    val startIndex: Int,
+    /** Inclusive end index into the 8-note scale (0..7). */
+    val endIndexInclusive: Int,
+)
+
 data class TurkishMakamDefinition(
     val id: MakamId,
     @StringRes val nameRes: Int,
@@ -31,6 +39,14 @@ data class TurkishMakamDefinition(
     val yedenInterval: Int? = 11,
     /** Gentle raw-cent offset expectations relative to 12-TET to help disambiguate koma-sensitive makams. */
     val commaBiases: Map<Int, Float> = emptyMap(),
+    /** Authentic lower çeşni (dörtlü or beşli) anchored at karar. */
+    val lowerCesni: MakamCesni,
+    /** Authentic upper çeşni (beşli or dörtlü) joining at the shared pivot degree. */
+    val upperCesni: MakamCesni,
+    /** Shared pivot index in the 8-note scale where lower & upper çeşni meet. */
+    val pivotIndex: Int,
+    /** Semitone offset from karar used to shade lower vs upper çeşni regions on the pitch chart. */
+    val splitSemitoneOffset: Int,
 )
 
 data class MakamAlternative(
@@ -53,6 +69,10 @@ data class MakamEstimation(
     val scaleLabels: List<String> = emptyList(),
     /** Flags indicating which of the 8 scale degrees were sung inside the active window. */
     val heardDegreeFlags: List<Boolean> = emptyList(),
+    val lowerCesni: MakamCesni? = null,
+    val upperCesni: MakamCesni? = null,
+    val pivotIndex: Int = -1,
+    val splitSemitoneOffset: Int = 7,
     val makamPitchClasses: Set<Int> = emptySet(),
     val confidencePercent: Int = 0,
     val alternative: MakamAlternative? = null,
@@ -70,6 +90,10 @@ object TurkishMakams {
             gucluOffset = 7,
             yedenInterval = 11,
             commaBiases = mapOf(4 to -14f, 11 to -14f),
+            lowerCesni = MakamCesni(R.string.cesni_rast_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_rast_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
         ),
         TurkishMakamDefinition(
             id = MakamId.HICAZ,
@@ -79,6 +103,10 @@ object TurkishMakams {
             gucluOffset = 5,
             yedenInterval = 10,
             commaBiases = mapOf(1 to 10f, 4 to -12f),
+            lowerCesni = MakamCesni(R.string.cesni_hicaz_4, 0, 3),
+            upperCesni = MakamCesni(R.string.cesni_rast_5, 3, 7),
+            pivotIndex = 3,
+            splitSemitoneOffset = 5,
         ),
         TurkishMakamDefinition(
             id = MakamId.USSAK,
@@ -89,6 +117,10 @@ object TurkishMakams {
             yedenInterval = 10,
             // Characteristic Segâh koma-flat 2nd degree separates Uşşak from pure 12-TET Bûselik
             commaBiases = mapOf(2 to -18f),
+            lowerCesni = MakamCesni(R.string.cesni_ussak_4, 0, 3),
+            upperCesni = MakamCesni(R.string.cesni_buselik_5, 3, 7),
+            pivotIndex = 3,
+            splitSemitoneOffset = 5,
         ),
         TurkishMakamDefinition(
             id = MakamId.KURDI,
@@ -98,6 +130,10 @@ object TurkishMakams {
             gucluOffset = 5,
             yedenInterval = 10,
             commaBiases = mapOf(1 to -8f),
+            lowerCesni = MakamCesni(R.string.cesni_kurdi_4, 0, 3),
+            upperCesni = MakamCesni(R.string.cesni_buselik_5, 3, 7),
+            pivotIndex = 3,
+            splitSemitoneOffset = 5,
         ),
         TurkishMakamDefinition(
             id = MakamId.NIHAVEND,
@@ -107,6 +143,10 @@ object TurkishMakams {
             gucluOffset = 7,
             yedenInterval = 11,
             commaBiases = mapOf(2 to 0f, 11 to 0f),
+            lowerCesni = MakamCesni(R.string.cesni_buselik_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
         ),
         TurkishMakamDefinition(
             id = MakamId.BUSELIK,
@@ -116,6 +156,10 @@ object TurkishMakams {
             gucluOffset = 7,
             yedenInterval = 11,
             commaBiases = mapOf(2 to 0f),
+            lowerCesni = MakamCesni(R.string.cesni_buselik_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_kurdi_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
         ),
         TurkishMakamDefinition(
             id = MakamId.HUSEYNI,
@@ -125,6 +169,10 @@ object TurkishMakams {
             gucluOffset = 7,
             yedenInterval = 10,
             commaBiases = mapOf(2 to -16f),
+            lowerCesni = MakamCesni(R.string.cesni_huseyni_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_ussak_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
         ),
         TurkishMakamDefinition(
             id = MakamId.SABA,
@@ -134,6 +182,11 @@ object TurkishMakams {
             gucluOffset = 3,
             yedenInterval = 10,
             commaBiases = mapOf(2 to -16f),
+            // Sabâ uniquely overlaps at the 3rd degree Çargâh (+3)
+            lowerCesni = MakamCesni(R.string.cesni_saba_4, 0, 3),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_5, 2, 7),
+            pivotIndex = 2,
+            splitSemitoneOffset = 3,
         ),
         TurkishMakamDefinition(
             id = MakamId.HUZZAM,
@@ -143,6 +196,10 @@ object TurkishMakams {
             gucluOffset = 3,
             yedenInterval = 10,
             commaBiases = mapOf(1 to 12f),
+            lowerCesni = MakamCesni(R.string.cesni_huzzam_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
         ),
         TurkishMakamDefinition(
             id = MakamId.SEGAH,
@@ -152,6 +209,10 @@ object TurkishMakams {
             gucluOffset = 3,
             yedenInterval = 10,
             commaBiases = mapOf(1 to 12f),
+            lowerCesni = MakamCesni(R.string.cesni_segah_4, 0, 3),
+            upperCesni = MakamCesni(R.string.cesni_buselik_5, 3, 7),
+            pivotIndex = 3,
+            splitSemitoneOffset = 5,
         ),
     )
 
@@ -432,6 +493,10 @@ class TurkishMakamAnalyzer {
             scaleNotes = scaleNotes,
             scaleLabels = scaleLabels,
             heardDegreeFlags = heardFlags,
+            lowerCesni = chosen.makam.lowerCesni,
+            upperCesni = chosen.makam.upperCesni,
+            pivotIndex = chosen.makam.pivotIndex,
+            splitSemitoneOffset = chosen.makam.splitSemitoneOffset,
             makamPitchClasses = chosen.makam.intervals.map { (chosen.kararPc + it) % 12 }.toSet(),
             confidencePercent = chosen.confidencePercent,
             alternative = alt,

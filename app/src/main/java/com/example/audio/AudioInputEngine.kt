@@ -77,6 +77,7 @@ class AudioInputEngine(
         var ringFilled = 0
 
         val recentFreqs = ArrayDeque<Float>(8)
+        val pendingJumpFreqs = ArrayDeque<Float>(6)
         var smoothedFreq = -1f
         var missedFrames = 0
         var consecutiveValid = 0
@@ -133,21 +134,76 @@ class AudioInputEngine(
                     missedFrames = 0
                     consecutiveValid++
 
-                    // Require 2 consecutive voiced frames before locking from silence to suppress transient clicks
-                    val readyToEmit = smoothedFreq > 0f || consecutiveValid >= 2 || !isVocalFocused
-                    recentFreqs.addLast(raw.frequencyHz)
+                    val rawFreq = raw.frequencyHz
+                    val ratioToSmoothed = if (smoothedFreq > 0f) rawFreq / smoothedFreq else 1f
+                    // Treat jumps of ~9.5 semitones or more (including 1- and 2-octave harmonic flips)
+                    // as needing consistent multi-frame confirmation before touching recentFreqs/smoothedFreq.
+                    val isLargeVocalJump = isVocalFocused &&
+                        smoothedFreq > 0f &&
+                        (ratioToSmoothed > 1.75f || ratioToSmoothed < 0.57f)
+
+                    if (isLargeVocalJump) {
+                        val matchesPending = pendingJumpFreqs.isEmpty() ||
+                            (abs(rawFreq - pendingJumpFreqs.last()) / pendingJumpFreqs.last()) < 0.12f
+                        if (matchesPending) {
+                            pendingJumpFreqs.addLast(rawFreq)
+                        } else {
+                            pendingJumpFreqs.clear()
+                            pendingJumpFreqs.addLast(rawFreq)
+                        }
+
+                        if (pendingJumpFreqs.size >= 4) {
+                            // Genuine sustained vocal leap — commit cleanly
+                            val leapMedian = computeMedian(pendingJumpFreqs)
+                            pendingJumpFreqs.clear()
+                            recentFreqs.clear()
+                            recentFreqs.addLast(leapMedian)
+                            smoothedFreq = leapMedian
+                            onFrame(
+                                AudioFrame(
+                                    frequencyHz = smoothedFreq,
+                                    confidence = raw.confidence,
+                                    rmsDb = metrics.rmsDb,
+                                    timestampMs = now,
+                                )
+                            )
+                        } else {
+                            // Hold back unconfirmed octave/multi-octave glitch without polluting median
+                            onFrame(
+                                AudioFrame(
+                                    frequencyHz = -1f,
+                                    confidence = 0f,
+                                    rmsDb = metrics.rmsDb,
+                                    timestampMs = now,
+                                )
+                            )
+                        }
+                        continue
+                    } else {
+                        pendingJumpFreqs.clear()
+                    }
+
+                    // Require 3 consistent voiced frames in vocal mode before locking from silence
+                    val minOnsetFrames = if (isVocalFocused) 3 else 1
+                    val onsetConsistent = if (smoothedFreq <= 0f && isVocalFocused && recentFreqs.isNotEmpty()) {
+                        (abs(rawFreq - recentFreqs.last()) / recentFreqs.last()) < 0.14f
+                    } else {
+                        true
+                    }
+                    if (!onsetConsistent) {
+                        recentFreqs.clear()
+                        consecutiveValid = 1
+                    }
+
+                    val readyToEmit = smoothedFreq > 0f || consecutiveValid >= minOnsetFrames
+                    recentFreqs.addLast(rawFreq)
                     while (recentFreqs.size > smoothing.medianWindow) {
                         recentFreqs.removeFirst()
                     }
                     val median = computeMedian(recentFreqs)
 
                     val relDiff = if (smoothedFreq > 0f) abs(median - smoothedFreq) / smoothedFreq else 1f
-                    // Reject single-frame wild octave spike if previous pitch was already stable
-                    val isLikelyGlitch = smoothedFreq > 0f &&
-                        raw.confidence < 0.80f &&
-                        (median / smoothedFreq in 1.90f..2.10f || median / smoothedFreq in 0.47f..0.53f)
-
-                    if (!isLikelyGlitch && readyToEmit) {
+                    if (readyToEmit) {
                         smoothedFreq = when {
                             smoothedFreq <= 0f || relDiff > 0.04f -> median
                             // Vibrato-friendly faster alpha when voice moves moderately (1-4%)
@@ -178,7 +234,8 @@ class AudioInputEngine(
                 } else {
                     missedFrames++
                     consecutiveValid = 0
-                    val releaseThreshold = if (isVocalFocused) 4 else 5
+                    pendingJumpFreqs.clear()
+                    val releaseThreshold = if (isVocalFocused) 5 else 5
                     if (missedFrames >= releaseThreshold) {
                         recentFreqs.clear()
                         smoothedFreq = -1f

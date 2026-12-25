@@ -122,6 +122,42 @@ class TurkishMakamAnalyzerTest {
         assertEquals(11, huzzamEst.kararPitchClass)
     }
 
+    @Test
+    fun allMakams_haveValidOverlappingCesniSegmentsCoveringEightNotes() {
+        for (makam in com.example.audio.TurkishMakams.CORE) {
+            assertEquals("Lower çeşni must start at karar (0) for ${makam.id}", 0, makam.lowerCesni.startIndex)
+            assertEquals("Upper çeşni must end at octave (7) for ${makam.id}", 7, makam.upperCesni.endIndexInclusive)
+            assertTrue(
+                "Lower and upper çeşni must share/overlap pivot for ${makam.id}",
+                makam.upperCesni.startIndex <= makam.lowerCesni.endIndexInclusive,
+            )
+            assertTrue(
+                "Pivot index must lie inside both segments for ${makam.id}",
+                makam.pivotIndex in makam.lowerCesni.startIndex..makam.lowerCesni.endIndexInclusive &&
+                    makam.pivotIndex in makam.upperCesni.startIndex..makam.upperCesni.endIndexInclusive,
+            )
+            assertEquals(
+                "Split semitone offset must match pivot degree offset for ${makam.id}",
+                makam.intervals[makam.pivotIndex],
+                makam.splitSemitoneOffset,
+            )
+            val covered = (makam.lowerCesni.startIndex..makam.lowerCesni.endIndexInclusive).toSet() +
+                (makam.upperCesni.startIndex..makam.upperCesni.endIndexInclusive).toSet()
+            assertEquals("All 8 degrees (0..7) must be covered for ${makam.id}", (0..7).toSet(), covered)
+        }
+
+        // Verify Hicaz (4'lü + 5'li) and Rast (5'li + 4'lü) exact shapes
+        val hicaz = com.example.audio.TurkishMakams.CORE.first { it.id == MakamId.HICAZ }
+        assertEquals(3, hicaz.lowerCesni.endIndexInclusive)
+        assertEquals(3, hicaz.upperCesni.startIndex)
+        assertEquals(5, hicaz.splitSemitoneOffset)
+
+        val rast = com.example.audio.TurkishMakams.CORE.first { it.id == MakamId.RAST }
+        assertEquals(4, rast.lowerCesni.endIndexInclusive)
+        assertEquals(4, rast.upperCesni.startIndex)
+        assertEquals(7, rast.splitSemitoneOffset)
+    }
+
     private fun buildSequencePoints(
         midiNotes: List<Int>,
         stepSec: Float,
