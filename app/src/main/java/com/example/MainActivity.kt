@@ -468,6 +468,8 @@ private fun TabContentHost(
                 onSelectInspectTime = viewModel::selectInspectTime,
                 onClearInspection = viewModel::clearInspection,
                 onToggleVocalSnap = viewModel::toggleVocalSnap,
+                onToggleSustainHold = viewModel::toggleVocalSustainHold,
+                onSelectSustainHoldSeconds = viewModel::setVocalSustainHoldSeconds,
             )
             AppTab.TONE -> ToneGeneratorScreen(
                 uiState = uiState,

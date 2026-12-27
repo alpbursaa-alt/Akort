@@ -28,6 +28,8 @@ data class TunerPreferences(
     val toneVolume: Float = 0.72f,
     val vocalSnapEnabled: Boolean = false,
     val vocalSnapStrength: VocalSnapStrength = VocalSnapStrength.BALANCED,
+    val vocalSustainHoldEnabled: Boolean = true,
+    val vocalSustainHoldSeconds: Int = 2,
 )
 
 class TunerPreferencesRepository(private val context: Context) {
@@ -40,6 +42,8 @@ class TunerPreferencesRepository(private val context: Context) {
         val TONE_VOLUME = floatPreferencesKey("tone_volume")
         val VOCAL_SNAP_ENABLED = booleanPreferencesKey("vocal_snap_enabled")
         val VOCAL_SNAP_STRENGTH = stringPreferencesKey("vocal_snap_strength")
+        val VOCAL_SUSTAIN_HOLD_ENABLED = booleanPreferencesKey("vocal_sustain_hold_enabled")
+        val VOCAL_SUSTAIN_HOLD_SECONDS = intPreferencesKey("vocal_sustain_hold_seconds")
     }
 
     val preferences: Flow<TunerPreferences> = context.tunerDataStore.data.map { prefs ->
@@ -61,6 +65,8 @@ class TunerPreferencesRepository(private val context: Context) {
             vocalSnapStrength = prefs[Keys.VOCAL_SNAP_STRENGTH]
                 ?.let { runCatching { VocalSnapStrength.valueOf(it) }.getOrNull() }
                 ?: VocalSnapStrength.BALANCED,
+            vocalSustainHoldEnabled = prefs[Keys.VOCAL_SUSTAIN_HOLD_ENABLED] ?: true,
+            vocalSustainHoldSeconds = (prefs[Keys.VOCAL_SUSTAIN_HOLD_SECONDS] ?: 2).coerceIn(1, 3),
         )
     }
 
@@ -94,6 +100,14 @@ class TunerPreferencesRepository(private val context: Context) {
 
     suspend fun setVocalSnapStrength(strength: VocalSnapStrength) {
         context.tunerDataStore.edit { it[Keys.VOCAL_SNAP_STRENGTH] = strength.name }
+    }
+
+    suspend fun setVocalSustainHoldEnabled(enabled: Boolean) {
+        context.tunerDataStore.edit { it[Keys.VOCAL_SUSTAIN_HOLD_ENABLED] = enabled }
+    }
+
+    suspend fun setVocalSustainHoldSeconds(seconds: Int) {
+        context.tunerDataStore.edit { it[Keys.VOCAL_SUSTAIN_HOLD_SECONDS] = seconds.coerceIn(1, 3) }
     }
 
     suspend fun resetDefaults() {

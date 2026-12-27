@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.audio.AccuracyBand
+import com.example.audio.DominantHoldPoint
+import com.example.audio.DominantNoteHoldTracker
 import com.example.audio.MakamEstimation
 import com.example.audio.MusicTheory
 import com.example.audio.NoteInfo
@@ -99,11 +102,33 @@ fun VocalGraphScreen(
     onSelectInspectTime: (Float) -> Unit,
     onClearInspection: () -> Unit,
     onToggleVocalSnap: () -> Unit,
+    onToggleSustainHold: () -> Unit,
+    onSelectSustainHoldSeconds: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val studio = AkortTheme.studio
     val a4Hz = uiState.preferences.a4Hz.toFloat()
     val snapEnabled = uiState.preferences.vocalSnapEnabled
+    val sustainHoldEnabled = uiState.preferences.vocalSustainHoldEnabled
+    val sustainHoldSeconds = uiState.preferences.vocalSustainHoldSeconds
+    val dominantHoldSeries = remember(
+        uiState.pitchHistory,
+        sustainHoldEnabled,
+        sustainHoldSeconds,
+        uiState.sessionElapsedSec,
+        a4Hz,
+    ) {
+        if (sustainHoldEnabled) {
+            DominantNoteHoldTracker.computeSeries(
+                points = uiState.pitchHistory,
+                holdSeconds = sustainHoldSeconds,
+                sessionElapsedSec = uiState.sessionElapsedSec,
+                a4Hz = a4Hz,
+            )
+        } else {
+            null
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -163,23 +188,31 @@ fun VocalGraphScreen(
                             )
                         }
 
-                        val currentNote = uiState.detectedPitch?.note
-                        val showLive = currentNote != null && uiState.tuningStatus != TuningStatus.IDLE
-                        val liveColor = when (uiState.tuningStatus) {
-                            TuningStatus.IN_TUNE -> studio.inTune
-                            TuningStatus.FLAT_SLIGHT, TuningStatus.SHARP_SLIGHT -> studio.nearTune
-                            TuningStatus.FLAT_HIGH, TuningStatus.SHARP_HIGH -> studio.offTune
-                            TuningStatus.IDLE -> studio.textMuted
+                        val holdSummary = if (sustainHoldEnabled) dominantHoldSeries?.latestSummary else null
+                        val currentNote = holdSummary?.note ?: uiState.detectedPitch?.note
+                        val showLive = if (sustainHoldEnabled) {
+                            holdSummary != null
+                        } else {
+                            currentNote != null && uiState.tuningStatus != TuningStatus.IDLE
+                        }
+                        val liveColor = when {
+                            sustainHoldEnabled && holdSummary != null -> studio.inTune
+                            uiState.tuningStatus == TuningStatus.IN_TUNE -> studio.inTune
+                            uiState.tuningStatus == TuningStatus.FLAT_SLIGHT || uiState.tuningStatus == TuningStatus.SHARP_SLIGHT -> studio.nearTune
+                            uiState.tuningStatus == TuningStatus.FLAT_HIGH || uiState.tuningStatus == TuningStatus.SHARP_HIGH -> studio.offTune
+                            else -> studio.textMuted
                         }
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (showLive) liveColor.copy(alpha = 0.16f) else studio.surfaceCard,
-                            modifier = Modifier.border(
-                                1.dp,
-                                if (showLive) liveColor.copy(alpha = 0.55f) else studio.borderSubtle,
-                                RoundedCornerShape(14.dp),
-                            ),
+                            modifier = Modifier
+                                .border(
+                                    1.dp,
+                                    if (showLive) liveColor.copy(alpha = 0.55f) else studio.borderSubtle,
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .testTag("graph_live_note_badge"),
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -194,8 +227,14 @@ fun VocalGraphScreen(
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = if (showLive) liveColor else studio.textMuted,
                                 )
-                                Text(
-                                    text = if (showLive && uiState.detectedPitch != null) {
+                                val badgeSubtitle = when {
+                                    sustainHoldEnabled && holdSummary != null -> stringResource(
+                                        R.string.sustain_hold_badge_format,
+                                        holdSummary.holdSeconds,
+                                        holdSummary.sharePercent,
+                                        holdSummary.avgFrequencyHz,
+                                    )
+                                    showLive && uiState.detectedPitch != null -> {
                                         if (uiState.detectedPitch.isVibratoSnapped) {
                                             val rawR = uiState.detectedPitch.rawCentsDeviation.roundToInt()
                                             val sign = if (rawR > 0) "+" else ""
@@ -205,9 +244,11 @@ fun VocalGraphScreen(
                                             val sign = if (centsR > 0) "+" else ""
                                             String.format(Locale.US, "%.1f Hz  %s%d¢", uiState.detectedPitch.frequencyHz, sign, centsR)
                                         }
-                                    } else {
-                                        "---.- Hz"
-                                    },
+                                    }
+                                    else -> "---.- Hz"
+                                }
+                                Text(
+                                    text = badgeSubtitle,
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -325,6 +366,94 @@ fun VocalGraphScreen(
                     }
                 }
 
+                // Quick trailing dominant sustained-note toggle + 1/2/3s duration chips (Vocal Graph only)
+                item(key = "sustain_hold_controls") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = sustainHoldEnabled,
+                            onClick = onToggleSustainHold,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Timer,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.sustain_hold_chip_label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                            },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = studio.surfaceCard,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = studio.infoAccentDim,
+                                selectedLabelColor = studio.infoAccent,
+                                selectedLeadingIconColor = studio.infoAccent,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = sustainHoldEnabled,
+                                borderColor = studio.borderStrong,
+                                selectedBorderColor = studio.infoAccent.copy(alpha = 0.65f),
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("graph_sustain_hold_toggle"),
+                        )
+
+                        if (sustainHoldEnabled) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                DominantNoteHoldTracker.SUPPORTED_SECONDS.forEach { sec ->
+                                    val selected = sustainHoldSeconds == sec
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onSelectSustainHoldSeconds(sec) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.sustain_hold_sec_format, sec),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                                maxLines = 1,
+                                            )
+                                        },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = studio.surfaceCard,
+                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            selectedContainerColor = studio.inTuneDim,
+                                            selectedLabelColor = studio.inTune,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = studio.borderSubtle,
+                                            selectedBorderColor = studio.inTune.copy(alpha = 0.65f),
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("graph_sustain_hold_${sec}s"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Interactive inspected moment callout card
                 item(key = "inspect_banner") {
                     AnimatedVisibility(
@@ -362,10 +491,29 @@ fun VocalGraphScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                             color = studio.infoAccent,
                                         )
-                                        val detailLine = if (snapEnabled && pt.snappedMidi != null) {
-                                            "${noteInfo.internationalFull} • ${noteInfo.solfegeFull}   ${stringResource(R.string.vocal_snap_badge_format, centsText)}"
+                                        val holdAtInspected = if (sustainHoldEnabled) {
+                                            dominantHoldSeries?.points
+                                                ?.minByOrNull { abs(it.elapsedSec - pt.elapsedSec) }
+                                                ?.takeIf { it.hasData }
                                         } else {
-                                            "${noteInfo.internationalFull} • ${noteInfo.solfegeFull}   ${String.format(Locale.US, "%.1f Hz", pt.frequencyHz)}   $centsText"
+                                            null
+                                        }
+                                        val detailLine = when {
+                                            holdAtInspected != null -> {
+                                                val holdInfo = MusicTheory.noteInfoFromMidi(holdAtInspected.dominantMidi, a4Hz)
+                                                stringResource(
+                                                    R.string.sustain_hold_inspect_format,
+                                                    sustainHoldSeconds,
+                                                    holdInfo.internationalFull,
+                                                    holdInfo.solfegeFull,
+                                                )
+                                            }
+                                            snapEnabled && pt.snappedMidi != null -> {
+                                                "${noteInfo.internationalFull} • ${noteInfo.solfegeFull}   ${stringResource(R.string.vocal_snap_badge_format, centsText)}"
+                                            }
+                                            else -> {
+                                                "${noteInfo.internationalFull} • ${noteInfo.solfegeFull}   ${String.format(Locale.US, "%.1f Hz", pt.frequencyHz)}   $centsText"
+                                            }
                                         }
                                         Text(
                                             text = detailLine,
@@ -445,6 +593,9 @@ fun VocalGraphScreen(
                                 inspectedPoint = inspected,
                                 toleranceCents = uiState.preferences.toleranceCents,
                                 snapDisplayEnabled = snapEnabled,
+                                sustainHoldEnabled = sustainHoldEnabled,
+                                sustainHoldSeconds = sustainHoldSeconds,
+                                dominantHoldPoints = dominantHoldSeries?.points.orEmpty(),
                                 makamEstimation = uiState.makamEstimation,
                                 a4Hz = a4Hz,
                                 onScrubSec = onSelectInspectTime,
@@ -454,7 +605,7 @@ fun VocalGraphScreen(
                             )
                         }
 
-                        // Legend pill switches smoothly when Vocal Note Snap is active
+                        // Legend pill switches smoothly for Sustain Hold / Vocal Note Snap / Standard mode
                         Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -464,13 +615,20 @@ fun VocalGraphScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (snapEnabled) {
-                                LegendDot(color = studio.inTune, label = stringResource(R.string.vocal_snap_snapped_legend))
-                                LegendDot(color = studio.infoAccent.copy(alpha = 0.55f), label = stringResource(R.string.vocal_snap_raw_legend))
-                            } else {
-                                LegendDot(color = studio.inTune, label = stringResource(R.string.graph_legend_in_tune))
-                                LegendDot(color = studio.nearTune, label = stringResource(R.string.graph_legend_near))
-                                LegendDot(color = studio.offTune, label = stringResource(R.string.graph_legend_off))
+                            when {
+                                sustainHoldEnabled -> {
+                                    LegendDot(color = studio.inTune, label = stringResource(R.string.sustain_hold_legend))
+                                    LegendDot(color = studio.infoAccent.copy(alpha = 0.55f), label = stringResource(R.string.vocal_snap_raw_legend))
+                                }
+                                snapEnabled -> {
+                                    LegendDot(color = studio.inTune, label = stringResource(R.string.vocal_snap_snapped_legend))
+                                    LegendDot(color = studio.infoAccent.copy(alpha = 0.55f), label = stringResource(R.string.vocal_snap_raw_legend))
+                                }
+                                else -> {
+                                    LegendDot(color = studio.inTune, label = stringResource(R.string.graph_legend_in_tune))
+                                    LegendDot(color = studio.nearTune, label = stringResource(R.string.graph_legend_near))
+                                    LegendDot(color = studio.offTune, label = stringResource(R.string.graph_legend_off))
+                                }
                             }
                         }
                     }
@@ -626,6 +784,9 @@ private fun LiveTimeNoteCanvas(
     inspectedPoint: PitchHistoryPoint?,
     toleranceCents: Int,
     snapDisplayEnabled: Boolean,
+    sustainHoldEnabled: Boolean,
+    sustainHoldSeconds: Int,
+    dominantHoldPoints: List<DominantHoldPoint>,
     makamEstimation: MakamEstimation,
     a4Hz: Float,
     onScrubSec: (Float) -> Unit,
@@ -835,7 +996,27 @@ private fun LiveTimeNoteCanvas(
             )
         }
 
-        // Layer 1: Raw vocal pitch curve (faint translucent background trace when snap is ON, primary when OFF)
+        // Subtle trailing lookback window indicator on the right edge when Sustain Hold is active
+        if (sustainHoldEnabled) {
+            val holdStartSec = (endSec - sustainHoldSeconds).coerceIn(startSec, endSec)
+            val xStartFrac = ((holdStartSec - startSec) / visibleSpanSec).coerceIn(0f, 1f)
+            val xHoldStart = leftPad + chartW * xStartFrac
+            drawRect(
+                color = studio.infoAccent.copy(alpha = 0.08f),
+                topLeft = Offset(xHoldStart, topPad),
+                size = Size((leftPad + chartW - xHoldStart).coerceAtLeast(0f), chartH),
+            )
+            drawLine(
+                color = studio.infoAccent.copy(alpha = 0.48f),
+                start = Offset(xHoldStart, topPad),
+                end = Offset(xHoldStart, topPad + chartH),
+                strokeWidth = 1.8f,
+                pathEffect = dashEffect,
+            )
+        }
+
+        // Layer 1: Raw vocal pitch curve (faint translucent background trace when Sustain Hold or Snap is ON, primary when both OFF)
+        val rawIsBackground = sustainHoldEnabled || snapDisplayEnabled
         var prevRaw: Offset? = null
         var prevVoiced = false
         var prevSec = -1f
@@ -851,13 +1032,13 @@ private fun LiveTimeNoteCanvas(
             if (pt.isVoiced && prevVoiced && prevRaw != null && timeGapOk) {
                 val jumpSemitones = abs(curRaw.y - prevRaw.y) / (chartH / midiRange)
                 if (jumpSemitones < 8f) {
-                    if (snapDisplayEnabled) {
-                        // Subtle translucent raw vibrato trace behind snapped line
+                    if (rawIsBackground) {
+                        // Subtle translucent raw voice trace behind steady foreground line
                         drawLine(
-                            color = studio.infoAccent.copy(alpha = 0.34f),
+                            color = studio.infoAccent.copy(alpha = if (sustainHoldEnabled) 0.28f else 0.34f),
                             start = prevRaw,
                             end = curRaw,
-                            strokeWidth = 2.8f,
+                            strokeWidth = 2.6f,
                             cap = StrokeCap.Round,
                         )
                     } else {
@@ -886,7 +1067,7 @@ private fun LiveTimeNoteCanvas(
                 }
             }
 
-            if (pt.isVoiced && !snapDisplayEnabled) {
+            if (pt.isVoiced && !rawIsBackground) {
                 lastTipOffset = curRaw
             }
             prevRaw = curRaw
@@ -894,8 +1075,63 @@ private fun LiveTimeNoteCanvas(
             prevSec = pt.elapsedSec
         }
 
-        // Layer 2: Crisp snapped emerald horizontal note step line when Vocal Note Snap is ON
-        if (snapDisplayEnabled) {
+        // Layer 2: Dominant Sustained-Note Plateau (takes priority when ON) OR Vibrato-Snapped Step Line
+        if (sustainHoldEnabled) {
+            val visibleHold = dominantHoldPoints.filter { it.elapsedSec in startSec..endSec }
+            var prevHold: Offset? = null
+            var prevHoldValid = false
+            var prevHoldSec = -1f
+
+            visibleHold.forEach { hp ->
+                if (!hp.hasData) {
+                    prevHoldValid = false
+                    prevHold = null
+                    return@forEach
+                }
+                val xFrac = ((hp.elapsedSec - startSec) / visibleSpanSec).coerceIn(0f, 1f)
+                val yFrac = ((hp.dominantMidi.toFloat() - minMidi) / midiRange).coerceIn(0f, 1f)
+                val curHold = Offset(leftPad + chartW * xFrac, topPad + chartH * (1f - yFrac))
+                val timeGapOk = prevHoldSec < 0f || (hp.elapsedSec - prevHoldSec) < 0.85f
+
+                if (prevHoldValid && prevHold != null && timeGapOk) {
+                    val stepJump = abs(curHold.y - prevHold.y) / (chartH / midiRange)
+                    val lineColor = studio.inTune
+                    if (stepJump < 16f) {
+                        // Crisp horizontal plateau step transitioning vertically on dominant-note change
+                        val corner = Offset(curHold.x, prevHold.y)
+                        drawLine(
+                            color = lineColor.copy(alpha = 0.25f),
+                            start = prevHold,
+                            end = corner,
+                            strokeWidth = 15f,
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = lineColor,
+                            start = prevHold,
+                            end = corner,
+                            strokeWidth = 6f,
+                            cap = StrokeCap.Round,
+                        )
+                        if (abs(curHold.y - prevHold.y) > 1f) {
+                            drawLine(
+                                color = lineColor.copy(alpha = 0.72f),
+                                start = corner,
+                                end = curHold,
+                                strokeWidth = 3.2f,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        lastTipColor = lineColor
+                    }
+                }
+
+                lastTipOffset = curHold
+                prevHold = curHold
+                prevHoldValid = true
+                prevHoldSec = hp.elapsedSec
+            }
+        } else if (snapDisplayEnabled) {
             var prevSnap: Offset? = null
             var prevSnapVoiced = false
             var prevSnapSec = -1f
@@ -951,10 +1187,17 @@ private fun LiveTimeNoteCanvas(
         // Crosshair focus node when inspecting
         inspectedPoint?.let { pt ->
             val xFrac = ((pt.elapsedSec - startSec) / visibleSpanSec).coerceIn(0f, 1f)
-            val focusMidi = if (snapDisplayEnabled && pt.snappedMidi != null) {
-                pt.snappedMidi.toFloat()
+            val holdAtPoint = if (sustainHoldEnabled) {
+                dominantHoldPoints
+                    .minByOrNull { abs(it.elapsedSec - pt.elapsedSec) }
+                    ?.takeIf { it.hasData }
             } else {
-                pt.continuousMidi
+                null
+            }
+            val focusMidi = when {
+                holdAtPoint != null -> holdAtPoint.dominantMidi.toFloat()
+                snapDisplayEnabled && pt.snappedMidi != null -> pt.snappedMidi.toFloat()
+                else -> pt.continuousMidi
             }
             val yFrac = ((focusMidi - minMidi) / midiRange).coerceIn(0f, 1f)
             val cx = leftPad + chartW * xFrac

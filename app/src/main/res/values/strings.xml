@@ -162,6 +162,13 @@
     <string name="makam_legend_lower_region">Alt Çeşni</string>
     <string name="makam_legend_upper_region">Üst Çeşni</string>
 
+    <!-- Dominant Sustained-Note Hold (Vocal Graph only) -->
+    <string name="sustain_hold_chip_label">Baskın Nota</string>
+    <string name="sustain_hold_sec_format">%1$d sn</string>
+    <string name="sustain_hold_badge_format">Baskın %1$d sn · %%%2$d · %3$.1f Hz</string>
+    <string name="sustain_hold_legend">Baskın Nota</string>
+    <string name="sustain_hold_inspect_format">Baskın (%1$d sn): %2$s • %3$s</string>
+
     <!-- Content descriptions -->
     <string name="cd_play_string_tone">%1$s referans sesini çal</string>
     <string name="cd_tuner_gauge">Analog akort kadranı, sapma %1$d sent</string>

@@ -227,6 +227,26 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleVocalSustainHold() {
+        val nextEnabled = !_uiState.value.preferences.vocalSustainHoldEnabled
+        _uiState.update {
+            it.copy(preferences = it.preferences.copy(vocalSustainHoldEnabled = nextEnabled))
+        }
+        viewModelScope.launch {
+            preferencesRepo.setVocalSustainHoldEnabled(nextEnabled)
+        }
+    }
+
+    fun setVocalSustainHoldSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(1, 3)
+        _uiState.update {
+            it.copy(preferences = it.preferences.copy(vocalSustainHoldSeconds = clamped))
+        }
+        viewModelScope.launch {
+            preferencesRepo.setVocalSustainHoldSeconds(clamped)
+        }
+    }
+
     fun toggleGraphPause() {
         _uiState.update { it.copy(isGraphPaused = !it.isGraphPaused) }
     }
