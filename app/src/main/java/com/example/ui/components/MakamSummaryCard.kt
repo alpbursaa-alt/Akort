@@ -147,13 +147,32 @@ fun MakamSummaryCard(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = stringResource(R.string.makam_cinsi_badge),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = androidx.compose.ui.unit.TextUnit(1.1f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    ),
+                                    color = badgeColor.copy(alpha = 0.85f),
+                                    modifier = Modifier.testTag("makam_cinsi_badge"),
+                                )
                                 Text(
                                     text = stringResource(R.string.makam_name_suffix, makamName),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.testTag("makam_name_text"),
                                 )
+                                if (estimation.seyirText.isNotEmpty()) {
+                                    Text(
+                                        text = estimation.seyirText,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                        color = studio.nearTune,
+                                        modifier = Modifier.testTag("makam_seyir_text"),
+                                    )
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = stringResource(R.string.makam_karar_badge, kararLabel),

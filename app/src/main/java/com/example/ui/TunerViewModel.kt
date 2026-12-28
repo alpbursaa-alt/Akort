@@ -247,6 +247,16 @@ class TunerViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleGraphPerdeLabels() {
+        val nextEnabled = !_uiState.value.preferences.usePerdeLabelsOnGraph
+        _uiState.update {
+            it.copy(preferences = it.preferences.copy(usePerdeLabelsOnGraph = nextEnabled))
+        }
+        viewModelScope.launch {
+            preferencesRepo.setUsePerdeLabelsOnGraph(nextEnabled)
+        }
+    }
+
     fun toggleGraphPause() {
         _uiState.update { it.copy(isGraphPaused = !it.isGraphPaused) }
     }

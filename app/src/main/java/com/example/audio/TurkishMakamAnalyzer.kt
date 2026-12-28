@@ -16,6 +16,12 @@ enum class MakamId {
     SABA,
     HUZZAM,
     SEGAH,
+    HICAZKAR,
+    SUZNAK,
+    KARCIGAR,
+    NIKRIZ,
+    NEVESER,
+    ACEMASIRAN,
 }
 
 data class MakamCesni(
@@ -78,6 +84,7 @@ data class MakamEstimation(
     val alternative: MakamAlternative? = null,
     val uniqueNotesHeard: Int = 0,
     val voicedDurationSec: Float = 0f,
+    val seyirText: String = "",
 )
 
 object TurkishMakams {
@@ -214,6 +221,85 @@ object TurkishMakams {
             pivotIndex = 3,
             splitSemitoneOffset = 5,
         ),
+        TurkishMakamDefinition(
+            id = MakamId.HICAZKAR,
+            nameRes = R.string.makam_hicazkar,
+            intervals = intArrayOf(0, 1, 4, 5, 7, 8, 11),
+            secondaryIntervals = setOf(9, 10),
+            gucluOffset = 7,
+            yedenInterval = 11,
+            commaBiases = mapOf(1 to 10f, 4 to -12f, 8 to 8f, 11 to -10f),
+            lowerCesni = MakamCesni(R.string.cesni_hicaz_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
+        ),
+        TurkishMakamDefinition(
+            id = MakamId.SUZNAK,
+            nameRes = R.string.makam_suznak,
+            intervals = intArrayOf(0, 2, 4, 5, 7, 8, 11),
+            secondaryIntervals = setOf(9, 10),
+            gucluOffset = 7,
+            yedenInterval = 11,
+            commaBiases = mapOf(4 to -14f, 8 to 8f, 11 to -10f),
+            lowerCesni = MakamCesni(R.string.cesni_rast_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
+        ),
+        TurkishMakamDefinition(
+            id = MakamId.KARCIGAR,
+            nameRes = R.string.makam_karcigar,
+            intervals = intArrayOf(0, 2, 3, 5, 6, 9, 10),
+            secondaryIntervals = setOf(8),
+            gucluOffset = 5,
+            yedenInterval = 10,
+            commaBiases = mapOf(2 to -18f, 6 to 8f, 9 to -12f),
+            lowerCesni = MakamCesni(R.string.cesni_ussak_4, 0, 3),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_5, 3, 7),
+            pivotIndex = 3,
+            splitSemitoneOffset = 5,
+        ),
+        TurkishMakamDefinition(
+            id = MakamId.NIKRIZ,
+            nameRes = R.string.makam_nikriz,
+            intervals = intArrayOf(0, 2, 3, 6, 7, 9, 11),
+            secondaryIntervals = setOf(10),
+            gucluOffset = 7,
+            yedenInterval = 11,
+            commaBiases = mapOf(3 to 8f, 6 to -10f, 11 to -14f),
+            lowerCesni = MakamCesni(R.string.cesni_nikriz_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_rast_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
+        ),
+        TurkishMakamDefinition(
+            id = MakamId.NEVESER,
+            nameRes = R.string.makam_neveser,
+            intervals = intArrayOf(0, 2, 3, 6, 7, 8, 11),
+            secondaryIntervals = setOf(10),
+            gucluOffset = 7,
+            yedenInterval = 11,
+            commaBiases = mapOf(3 to 8f, 6 to -10f, 8 to 8f, 11 to -10f),
+            lowerCesni = MakamCesni(R.string.cesni_nikriz_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_hicaz_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
+        ),
+        TurkishMakamDefinition(
+            id = MakamId.ACEMASIRAN,
+            nameRes = R.string.makam_acemasiran,
+            intervals = intArrayOf(0, 2, 4, 5, 7, 9, 11),
+            secondaryIntervals = setOf(10),
+            gucluOffset = 7,
+            yedenInterval = 11,
+            // Pure 12-TET 3rd & 7th separate Acemaşîran from koma-flat Segâh/Eviç in Rast
+            commaBiases = mapOf(4 to 0f, 11 to 0f),
+            lowerCesni = MakamCesni(R.string.cesni_cargah_5, 0, 4),
+            upperCesni = MakamCesni(R.string.cesni_cargah_4, 4, 7),
+            pivotIndex = 4,
+            splitSemitoneOffset = 7,
+        ),
     )
 
     private val FLAT_SOLFEGE = listOf(
@@ -227,8 +313,19 @@ object TurkishMakams {
     fun turkishLabelForPitchClass(pitchClass: Int, makam: TurkishMakamDefinition? = null, intervalFromKarar: Int = -1): String {
         val pc = ((pitchClass % 12) + 12) % 12
         val useFlats = when {
+            makam?.id == MakamId.ACEMASIRAN && intervalFromKarar == 5 -> true
             makam?.id == MakamId.HICAZ && intervalFromKarar == 1 -> true
             makam?.id == MakamId.HICAZ && intervalFromKarar == 4 -> false
+            makam?.id == MakamId.HICAZKAR && intervalFromKarar in setOf(1, 8) -> true
+            makam?.id == MakamId.HICAZKAR && intervalFromKarar in setOf(4, 11) -> false
+            makam?.id == MakamId.SUZNAK && intervalFromKarar == 8 -> true
+            makam?.id == MakamId.SUZNAK && intervalFromKarar == 11 -> false
+            makam?.id == MakamId.KARCIGAR && intervalFromKarar in setOf(3, 6) -> true
+            makam?.id == MakamId.KARCIGAR && intervalFromKarar == 9 -> false
+            makam?.id == MakamId.NIKRIZ && intervalFromKarar == 3 -> true
+            makam?.id == MakamId.NIKRIZ && intervalFromKarar in setOf(6, 11) -> false
+            makam?.id == MakamId.NEVESER && intervalFromKarar in setOf(3, 8) -> true
+            makam?.id == MakamId.NEVESER && intervalFromKarar in setOf(6, 11) -> false
             makam?.id == MakamId.SABA && intervalFromKarar == 4 -> true
             makam?.id == MakamId.HUZZAM && intervalFromKarar == 4 -> true
             makam?.id == MakamId.HUZZAM && intervalFromKarar == 7 -> false
@@ -483,6 +580,12 @@ class TurkishMakamAnalyzer {
         val gucluIndex = chosen.makam.intervals.indexOf(chosen.makam.gucluOffset).coerceAtLeast(0)
         val gucluPc = (chosen.kararPc + chosen.makam.gucluOffset) % 12
 
+        val seyirText = TurkishPerdeSystem.computeSeyirDescription(
+            points = windowPoints,
+            baseKararMidi = baseKararMidi,
+            makam = chosen.makam,
+        )
+
         return MakamEstimation(
             isReady = true,
             makam = chosen.makam,
@@ -502,6 +605,7 @@ class TurkishMakamAnalyzer {
             alternative = alt,
             uniqueNotesHeard = uniqueCount,
             voicedDurationSec = totalDuration,
+            seyirText = seyirText,
         )
     }
 
@@ -569,11 +673,17 @@ class TurkishMakamAnalyzer {
         fun heard(interval: Int): Boolean = weights[(kararPc + interval) % 12] > 0.04f
         return when (makam.id) {
             MakamId.HICAZ -> if (heard(1) && heard(4)) 0.055f else 0f
+            MakamId.HICAZKAR -> if (heard(1) && heard(4) && heard(8) && heard(11)) 0.068f else 0f
+            MakamId.SUZNAK -> if (heard(4) && heard(8) && heard(11)) 0.062f else 0f
+            MakamId.KARCIGAR -> if (heard(3) && heard(6) && heard(9)) 0.065f else 0f
+            MakamId.NIKRIZ -> if (heard(3) && heard(6) && heard(9) && !heard(8)) 0.062f else 0f
+            MakamId.NEVESER -> if (heard(3) && heard(6) && heard(8) && heard(11)) 0.068f else 0f
             MakamId.SABA -> if (heard(3) && heard(4) && !heard(5)) 0.055f else 0f
             MakamId.HUZZAM -> if (heard(1) && heard(3) && heard(4) && heard(7)) 0.06f else 0f
             MakamId.NIHAVEND -> if (heard(3) && heard(11)) 0.04f else 0f
             MakamId.HUSEYNI -> if (heard(3) && heard(9)) 0.035f else 0f
-            MakamId.RAST -> if (heard(4) && heard(11)) 0.035f else 0f
+            MakamId.RAST -> if (heard(4) && heard(11) && !heard(8)) 0.035f else 0f
+            MakamId.ACEMASIRAN -> if (heard(4) && heard(11) && !heard(8)) 0.042f else 0f
             else -> 0f
         }
     }

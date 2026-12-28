@@ -30,6 +30,7 @@ data class TunerPreferences(
     val vocalSnapStrength: VocalSnapStrength = VocalSnapStrength.BALANCED,
     val vocalSustainHoldEnabled: Boolean = true,
     val vocalSustainHoldSeconds: Int = 2,
+    val usePerdeLabelsOnGraph: Boolean = true,
 )
 
 class TunerPreferencesRepository(private val context: Context) {
@@ -44,6 +45,7 @@ class TunerPreferencesRepository(private val context: Context) {
         val VOCAL_SNAP_STRENGTH = stringPreferencesKey("vocal_snap_strength")
         val VOCAL_SUSTAIN_HOLD_ENABLED = booleanPreferencesKey("vocal_sustain_hold_enabled")
         val VOCAL_SUSTAIN_HOLD_SECONDS = intPreferencesKey("vocal_sustain_hold_seconds")
+        val USE_PERDE_LABELS_ON_GRAPH = booleanPreferencesKey("use_perde_labels_on_graph")
     }
 
     val preferences: Flow<TunerPreferences> = context.tunerDataStore.data.map { prefs ->
@@ -67,6 +69,7 @@ class TunerPreferencesRepository(private val context: Context) {
                 ?: VocalSnapStrength.BALANCED,
             vocalSustainHoldEnabled = prefs[Keys.VOCAL_SUSTAIN_HOLD_ENABLED] ?: true,
             vocalSustainHoldSeconds = (prefs[Keys.VOCAL_SUSTAIN_HOLD_SECONDS] ?: 2).coerceIn(1, 3),
+            usePerdeLabelsOnGraph = prefs[Keys.USE_PERDE_LABELS_ON_GRAPH] ?: true,
         )
     }
 
@@ -108,6 +111,10 @@ class TunerPreferencesRepository(private val context: Context) {
 
     suspend fun setVocalSustainHoldSeconds(seconds: Int) {
         context.tunerDataStore.edit { it[Keys.VOCAL_SUSTAIN_HOLD_SECONDS] = seconds.coerceIn(1, 3) }
+    }
+
+    suspend fun setUsePerdeLabelsOnGraph(enabled: Boolean) {
+        context.tunerDataStore.edit { it[Keys.USE_PERDE_LABELS_ON_GRAPH] = enabled }
     }
 
     suspend fun resetDefaults() {

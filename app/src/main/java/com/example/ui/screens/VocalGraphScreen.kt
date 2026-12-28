@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Timer
@@ -53,6 +54,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -77,6 +79,7 @@ import com.example.audio.MusicTheory
 import com.example.audio.NoteInfo
 import com.example.audio.PitchHistoryPoint
 import com.example.audio.SecondNoteBucket
+import com.example.audio.TurkishPerdeSystem
 import com.example.audio.VocalSessionTimeline
 import com.example.ui.TunerUiState
 import com.example.ui.TuningStatus
@@ -104,6 +107,7 @@ fun VocalGraphScreen(
     onToggleVocalSnap: () -> Unit,
     onToggleSustainHold: () -> Unit,
     onSelectSustainHoldSeconds: (Int) -> Unit,
+    onTogglePerdeLabels: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val studio = AkortTheme.studio
@@ -111,6 +115,7 @@ fun VocalGraphScreen(
     val snapEnabled = uiState.preferences.vocalSnapEnabled
     val sustainHoldEnabled = uiState.preferences.vocalSustainHoldEnabled
     val sustainHoldSeconds = uiState.preferences.vocalSustainHoldSeconds
+    val usePerdeLabels = uiState.preferences.usePerdeLabelsOnGraph
     val dominantHoldSeries = remember(
         uiState.pitchHistory,
         sustainHoldEnabled,
@@ -569,6 +574,68 @@ fun VocalGraphScreen(
                     MakamSummaryCard(estimation = uiState.makamEstimation)
                 }
 
+                // Compact Perde / Nota Y-axis mode switch directly tied to the pitch chart
+                item(key = "axis_mode_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (usePerdeLabels && uiState.makamEstimation.isReady) {
+                                "${stringResource(R.string.graph_axis_perde)} · Hz"
+                            } else {
+                                "${stringResource(R.string.graph_axis_note)} · Solfej"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                            ),
+                            color = studio.textMuted,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+
+                        FilterChip(
+                            selected = usePerdeLabels,
+                            onClick = onTogglePerdeLabels,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (usePerdeLabels) {
+                                        stringResource(R.string.graph_axis_perde)
+                                    } else {
+                                        stringResource(R.string.graph_axis_note)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                )
+                            },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = studio.surfaceCard,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = studio.nearTune.copy(alpha = 0.16f),
+                                selectedLabelColor = studio.nearTune,
+                                selectedLeadingIconColor = studio.nearTune,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = usePerdeLabels,
+                                borderColor = studio.borderSubtle,
+                                selectedBorderColor = studio.nearTune.copy(alpha = 0.6f),
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("graph_perde_labels_toggle"),
+                        )
+                    }
+                }
+
                 // Interactive Time-Note Canvas Chart
                 item(key = "canvas_card") {
                     Box(
@@ -597,6 +664,7 @@ fun VocalGraphScreen(
                                 sustainHoldSeconds = sustainHoldSeconds,
                                 dominantHoldPoints = dominantHoldSeries?.points.orEmpty(),
                                 makamEstimation = uiState.makamEstimation,
+                                usePerdeLabels = usePerdeLabels,
                                 a4Hz = a4Hz,
                                 onScrubSec = onSelectInspectTime,
                                 modifier = Modifier
@@ -788,6 +856,7 @@ private fun LiveTimeNoteCanvas(
     sustainHoldSeconds: Int,
     dominantHoldPoints: List<DominantHoldPoint>,
     makamEstimation: MakamEstimation,
+    usePerdeLabels: Boolean,
     a4Hz: Float,
     onScrubSec: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -823,21 +892,26 @@ private fun LiveTimeNoteCanvas(
     val currentVisibleSpan by rememberUpdatedState(visibleSpanSec)
     val currentOnScrub by rememberUpdatedState(onScrubSec)
 
-    val leftPad = 122f
-    val rightPad = 16f
+    val makamReady = makamEstimation.isReady
+    val usePerdeMode = usePerdeLabels && makamReady && makamEstimation.kararNote != null
+    val baseKararMidi = makamEstimation.kararNote?.midiNumber ?: 57
+    val activeMakamId = makamEstimation.makam?.id
+
+    val leftPad = if (usePerdeMode) 168f else 122f
+    val rightPad = if (usePerdeMode && inspectedPoint == null) 118f else 16f
     val topPad = 42f
     val bottomPad = 42f
 
     Canvas(
         modifier = modifier
-            .pointerInput(Unit) {
+            .pointerInput(usePerdeMode, inspectedPoint == null) {
                 detectTapGestures { offset ->
                     val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
                     val xFrac = ((offset.x - leftPad) / chartW).coerceIn(0f, 1f)
                     currentOnScrub(currentStartSec + xFrac * currentVisibleSpan)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(usePerdeMode, inspectedPoint == null) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
                     val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
@@ -852,7 +926,7 @@ private fun LiveTimeNoteCanvas(
         val noteLabelPaint = Paint().apply {
             isAntiAlias = true
             textAlign = Paint.Align.RIGHT
-            textSize = 24f
+            textSize = if (usePerdeMode) 20f else 24f
             color = textColor.toArgb()
             if (monoTypeface != null) typeface = monoTypeface
         }
@@ -867,7 +941,6 @@ private fun LiveTimeNoteCanvas(
         val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 10f), 0f)
         val gucluDashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
         val labelStep = if (midiRange > 16f) 2 else 1
-        val makamReady = makamEstimation.isReady
 
         // Subtle background region shading for lower (alt) and upper (üst) çeşni bands per octave
         if (makamReady && makamEstimation.kararPitchClass >= 0) {
@@ -892,10 +965,11 @@ private fun LiveTimeNoteCanvas(
                     )
                 }
 
-                // Alt çeşni band (karar -> pivot) in faint emerald
-                drawMidiBand(octaveKarar.toFloat(), pivotMidi.toFloat(), studio.inTune.copy(alpha = 0.055f))
-                // Üst çeşni band (pivot -> upper karar) in faint ice blue
-                drawMidiBand(pivotMidi.toFloat(), nextKarar.toFloat(), studio.infoAccent.copy(alpha = 0.055f))
+                // Alt çeşni band (karar -> pivot) warm emerald/amber highlight inspired by makam seyir charts
+                val lowerAlpha = if (usePerdeMode) 0.105f else 0.055f
+                val upperAlpha = if (usePerdeMode) 0.065f else 0.055f
+                drawMidiBand(octaveKarar.toFloat(), pivotMidi.toFloat(), studio.inTune.copy(alpha = lowerAlpha))
+                drawMidiBand(pivotMidi.toFloat(), nextKarar.toFloat(), studio.infoAccent.copy(alpha = upperAlpha))
 
                 // If pivot pitch differs from güçlü pitch (e.g. Hüzzam / Segâh), draw a subtle divider
                 val pivotPc = ((pivotMidi % 12) + 12) % 12
@@ -914,7 +988,7 @@ private fun LiveTimeNoteCanvas(
             }
         }
 
-        // Horizontal semitone grid lines with Turkish makam degree highlights
+        // Horizontal semitone grid lines with Turkish makam degree highlights & Perde+Hz labels
         var midi = minMidi.roundToInt()
         while (midi <= maxMidi.roundToInt()) {
             val y = topPad + chartH * (1f - (midi - minMidi) / midiRange)
@@ -925,24 +999,24 @@ private fun LiveTimeNoteCanvas(
             val isMakamDegree = makamReady && pitchClass in makamEstimation.makamPitchClasses
 
             val lineColor = when {
-                isKarar -> studio.inTune.copy(alpha = 0.72f)
-                isGuclu -> studio.nearTune.copy(alpha = 0.58f)
-                isMakamDegree -> studio.infoAccent.copy(alpha = 0.30f)
-                makamReady -> studio.borderSubtle.copy(alpha = 0.38f)
+                isKarar -> studio.inTune.copy(alpha = 0.78f)
+                isGuclu -> studio.nearTune.copy(alpha = 0.64f)
+                isMakamDegree -> studio.infoAccent.copy(alpha = if (usePerdeMode) 0.36f else 0.30f)
+                makamReady -> studio.borderSubtle.copy(alpha = if (usePerdeMode) 0.24f else 0.38f)
                 isOctaveC -> studio.borderStrong
                 else -> studio.borderSubtle
             }
             val lineWidth = when {
                 isKarar -> 2.8f
                 isGuclu -> 2.2f
-                isMakamDegree -> 1.5f
+                isMakamDegree -> if (usePerdeMode) 1.6f else 1.5f
                 isOctaveC && !makamReady -> 2.2f
                 else -> 1.0f
             }
             val effect = when {
                 isKarar -> null
-                isGuclu -> gucluDashEffect
-                isMakamDegree -> dashEffect
+                isGuclu -> if (usePerdeMode) null else gucluDashEffect
+                isMakamDegree -> if (usePerdeMode) null else dashEffect
                 isOctaveC && !makamReady -> null
                 else -> dashEffect
             }
@@ -955,21 +1029,33 @@ private fun LiveTimeNoteCanvas(
                 pathEffect = effect,
             )
 
-            val shouldLabel = midi % labelStep == 0 || isOctaveC || isKarar || isGuclu
+            val shouldLabel = if (usePerdeMode) {
+                isKarar || isGuclu || (isMakamDegree && (midiRange <= 19f || midi % 2 == 0)) || (midiRange <= 12f && midi % 2 == 0)
+            } else {
+                midi % labelStep == 0 || isOctaveC || isKarar || isGuclu
+            }
             if (shouldLabel) {
-                val info = MusicTheory.noteInfoFromMidi(midi, a4Hz)
                 noteLabelPaint.color = when {
                     isKarar -> studio.inTune.toArgb()
                     isGuclu -> studio.nearTune.toArgb()
-                    isMakamDegree -> studio.infoAccent.copy(alpha = 0.88f).toArgb()
-                    makamReady -> textColor.copy(alpha = 0.45f).toArgb()
+                    isMakamDegree -> if (usePerdeMode) Color.White.copy(alpha = 0.88f).toArgb() else studio.infoAccent.copy(alpha = 0.88f).toArgb()
+                    makamReady -> textColor.copy(alpha = 0.42f).toArgb()
                     isOctaveC -> studio.infoAccent.toArgb()
                     else -> textColor.toArgb()
                 }
+                noteLabelPaint.isFakeBoldText = usePerdeMode && (isKarar || isGuclu || isMakamDegree)
+                val axisText = if (usePerdeMode) {
+                    val perdeName = TurkishPerdeSystem.perdeNameForMidi(midi, baseKararMidi, activeMakamId)
+                    val freqHz = MusicTheory.frequencyFromMidi(midi, a4Hz).roundToInt()
+                    "$perdeName $freqHz"
+                } else {
+                    val info = MusicTheory.noteInfoFromMidi(midi, a4Hz)
+                    "${info.internationalFull}/${info.solfegeName}"
+                }
                 drawContext.canvas.nativeCanvas.drawText(
-                    "${info.internationalFull}/${info.solfegeName}",
-                    leftPad - 12f,
-                    y + 8f,
+                    axisText,
+                    leftPad - 10f,
+                    y + 7f,
                     noteLabelPaint,
                 )
             }
@@ -1021,6 +1107,7 @@ private fun LiveTimeNoteCanvas(
         var prevVoiced = false
         var prevSec = -1f
         var lastTipOffset: Offset? = null
+        var lastTipMidi: Float? = null
         var lastTipColor = studio.inTune
 
         visiblePoints.forEach { pt ->
@@ -1069,6 +1156,7 @@ private fun LiveTimeNoteCanvas(
 
             if (pt.isVoiced && !rawIsBackground) {
                 lastTipOffset = curRaw
+                lastTipMidi = pt.continuousMidi
             }
             prevRaw = curRaw
             prevVoiced = pt.isVoiced
@@ -1127,6 +1215,7 @@ private fun LiveTimeNoteCanvas(
                 }
 
                 lastTipOffset = curHold
+                lastTipMidi = hp.dominantMidi.toFloat()
                 prevHold = curHold
                 prevHoldValid = true
                 prevHoldSec = hp.elapsedSec
@@ -1168,6 +1257,7 @@ private fun LiveTimeNoteCanvas(
 
                 if (pt.isVoiced) {
                     lastTipOffset = curSnap
+                    lastTipMidi = targetMidi
                 }
                 prevSnap = curSnap
                 prevSnapVoiced = pt.isVoiced
@@ -1175,12 +1265,78 @@ private fun LiveTimeNoteCanvas(
             }
         }
 
-        // Live tip marker when not inspecting
+        // Live vertical playhead & floating current-perde pill badge (inspired by makam seyir charts)
         if (inspectedPoint == null) {
             lastTipOffset?.let { tip ->
+                val playheadX = leftPad + chartW
+                if (usePerdeMode) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.34f),
+                        start = Offset(playheadX, topPad),
+                        end = Offset(playheadX, topPad + chartH),
+                        strokeWidth = 2.0f,
+                    )
+                    if (tip.x < playheadX - 4f) {
+                        drawLine(
+                            color = lastTipColor.copy(alpha = 0.50f),
+                            start = tip,
+                            end = Offset(playheadX, tip.y),
+                            strokeWidth = 1.6f,
+                            pathEffect = dashEffect,
+                        )
+                    }
+                }
+
                 drawCircle(color = lastTipColor.copy(alpha = 0.28f), radius = 16f, center = tip)
                 drawCircle(color = lastTipColor, radius = 7.5f, center = tip)
                 drawCircle(color = Color.White, radius = 3f, center = tip)
+
+                val tipMidi = lastTipMidi
+                if (usePerdeMode && tipMidi != null) {
+                    val activeMidiInt = tipMidi.roundToInt()
+                    val activePc = ((activeMidiInt % 12) + 12) % 12
+                    val pillText = TurkishPerdeSystem.perdeNameForMidi(activeMidiInt, baseKararMidi, activeMakamId)
+                    val pillBgColor = when {
+                        activePc == makamEstimation.kararPitchClass -> studio.inTune
+                        activePc == makamEstimation.gucluPitchClass -> studio.nearTune
+                        else -> lastTipColor
+                    }
+                    val pillPaint = Paint().apply {
+                        isAntiAlias = true
+                        textAlign = Paint.Align.CENTER
+                        textSize = 21f
+                        isFakeBoldText = true
+                        color = studio.surfaceDeep.toArgb()
+                        if (monoTypeface != null) typeface = monoTypeface
+                    }
+                    val pillHeight = 36f
+                    val pillWidth = (pillPaint.measureText(pillText) + 22f).coerceAtLeast(64f)
+                    val rawLeft = playheadX + 8f
+                    val pillLeft = rawLeft.coerceAtMost((size.width - pillWidth - 2f).coerceAtLeast(0f))
+                    val pillCenterY = tip.y.coerceIn(topPad + pillHeight / 2f, topPad + chartH - pillHeight / 2f)
+                    val pillTop = pillCenterY - pillHeight / 2f
+
+                    drawRoundRect(
+                        color = pillBgColor.copy(alpha = 0.26f),
+                        topLeft = Offset(pillLeft - 2f, pillTop - 2f),
+                        size = Size(pillWidth + 4f, pillHeight + 4f),
+                        cornerRadius = CornerRadius(pillHeight / 2f + 2f, pillHeight / 2f + 2f),
+                    )
+                    drawRoundRect(
+                        color = pillBgColor,
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pillWidth, pillHeight),
+                        cornerRadius = CornerRadius(pillHeight / 2f, pillHeight / 2f),
+                    )
+                    val fontMetrics = pillPaint.fontMetrics
+                    val baseline = pillCenterY - (fontMetrics.ascent + fontMetrics.descent) / 2f
+                    drawContext.canvas.nativeCanvas.drawText(
+                        pillText,
+                        pillLeft + pillWidth / 2f,
+                        baseline,
+                        pillPaint,
+                    )
+                }
             }
         }
 

@@ -145,6 +145,12 @@
     <string name="makam_saba">Sabâ</string>
     <string name="makam_huzzam">Hüzzam</string>
     <string name="makam_segah">Segâh</string>
+    <string name="makam_hicazkar">Hicazkâr</string>
+    <string name="makam_suznak">Sûznâk</string>
+    <string name="makam_karcigar">Karcığar</string>
+    <string name="makam_nikriz">Nikrîz</string>
+    <string name="makam_neveser">Neveser</string>
+    <string name="makam_acemasiran">Acemaşîran</string>
 
     <string name="cesni_rast_4">Rast 4\'lü</string>
     <string name="cesni_rast_5">Rast 5\'li</string>
@@ -157,10 +163,16 @@
     <string name="cesni_saba_4">Sabâ 4\'lü</string>
     <string name="cesni_huzzam_5">Hüzzam 5\'li</string>
     <string name="cesni_segah_4">Segâh 4\'lü</string>
+    <string name="cesni_nikriz_5">Nikrîz 5\'li</string>
+    <string name="cesni_cargah_4">Çargâh 4\'lü</string>
+    <string name="cesni_cargah_5">Çargâh 5\'li</string>
     <string name="makam_cesni_lower_role">Alt</string>
     <string name="makam_cesni_upper_role">Üst</string>
     <string name="makam_legend_lower_region">Alt Çeşni</string>
     <string name="makam_legend_upper_region">Üst Çeşni</string>
+    <string name="makam_cinsi_badge">MAKAM CİNSİ</string>
+    <string name="graph_axis_perde">Perde</string>
+    <string name="graph_axis_note">Nota</string>
 
     <!-- Dominant Sustained-Note Hold (Vocal Graph only) -->
     <string name="sustain_hold_chip_label">Baskın Nota</string>

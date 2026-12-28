@@ -123,7 +123,67 @@ class TurkishMakamAnalyzerTest {
     }
 
     @Test
+    fun analyzer_recognizesExtendedFiveMakams() {
+        // Hicazkâr on Sol (55): G, Ab, B, C, D(güçlü), Eb, F#, G
+        val hicazkarNotes = listOf(55, 56, 59, 60, 62, 62, 62, 63, 66, 67, 63, 62, 60, 59, 56, 55, 55)
+        val hicazkarPts = buildSequencePoints(hicazkarNotes, stepSec = 0.16f)
+        val hicazkarEst = TurkishMakamAnalyzer().analyze(hicazkarPts, 440f, 30, hicazkarPts.last().elapsedSec)
+        assertTrue(hicazkarEst.isReady)
+        assertEquals(MakamId.HICAZKAR, hicazkarEst.makam?.id)
+        assertEquals(7, hicazkarEst.kararPitchClass)
+
+        // Sûznâk on Sol (55): G, A, B, C, D(güçlü), Eb, F#, G
+        val suznakNotes = listOf(55, 57, 59, 60, 62, 62, 62, 63, 66, 67, 63, 62, 60, 59, 57, 55, 55)
+        val suznakPts = buildSequencePoints(suznakNotes, stepSec = 0.16f)
+        val suznakEst = TurkishMakamAnalyzer().analyze(suznakPts, 440f, 30, suznakPts.last().elapsedSec)
+        assertTrue(suznakEst.isReady)
+        assertEquals(MakamId.SUZNAK, suznakEst.makam?.id)
+        assertEquals(7, suznakEst.kararPitchClass)
+
+        // Karcığar on La (69): A, B(-18¢), C, D(güçlü), Eb, F#, G, A
+        val karcigarNotes = listOf(69, 71, 72, 74, 74, 74, 75, 78, 79, 81, 75, 74, 72, 71, 69, 69)
+        val karcigarPts = buildSequencePoints(
+            midiNotes = karcigarNotes,
+            stepSec = 0.16f,
+            vibratoOffsetProvider = { idx ->
+                val pc = karcigarNotes[idx % karcigarNotes.size] % 12
+                if (pc == 11) -0.18f else 0f
+            },
+        )
+        val karcigarEst = TurkishMakamAnalyzer().analyze(karcigarPts, 440f, 30, karcigarPts.last().elapsedSec)
+        assertTrue(karcigarEst.isReady)
+        assertEquals(MakamId.KARCIGAR, karcigarEst.makam?.id)
+        assertEquals(9, karcigarEst.kararPitchClass)
+
+        // Nikrîz on Sol (55): G, A, Bb, C#, D(güçlü), E, F#, G
+        val nikrizNotes = listOf(55, 57, 58, 61, 62, 62, 62, 64, 66, 67, 64, 62, 61, 58, 57, 55, 55)
+        val nikrizPts = buildSequencePoints(nikrizNotes, stepSec = 0.16f)
+        val nikrizEst = TurkishMakamAnalyzer().analyze(nikrizPts, 440f, 30, nikrizPts.last().elapsedSec)
+        assertTrue(nikrizEst.isReady)
+        assertEquals(MakamId.NIKRIZ, nikrizEst.makam?.id)
+        assertEquals(7, nikrizEst.kararPitchClass)
+
+        // Neveser on Sol (55): G, A, Bb, C#, D(güçlü), Eb, F#, G
+        val neveserNotes = listOf(55, 57, 58, 61, 62, 62, 62, 63, 66, 67, 63, 62, 61, 58, 57, 55, 55)
+        val neveserPts = buildSequencePoints(neveserNotes, stepSec = 0.16f)
+        val neveserEst = TurkishMakamAnalyzer().analyze(neveserPts, 440f, 30, neveserPts.last().elapsedSec)
+        assertTrue(neveserEst.isReady)
+        assertEquals(MakamId.NEVESER, neveserEst.makam?.id)
+        assertEquals(7, neveserEst.kararPitchClass)
+
+        // Acemaşîran on Fa (53): pure 12-TET F, G, A, Bb, C(güçlü), D, E, F
+        val acemNotes = listOf(53, 55, 57, 58, 60, 60, 60, 62, 64, 65, 62, 60, 58, 57, 55, 53, 53)
+        val acemPts = buildSequencePoints(acemNotes, stepSec = 0.16f)
+        val acemEst = TurkishMakamAnalyzer().analyze(acemPts, 440f, 30, acemPts.last().elapsedSec)
+        assertTrue(acemEst.isReady)
+        assertEquals(MakamId.ACEMASIRAN, acemEst.makam?.id)
+        assertEquals(5, acemEst.kararPitchClass) // Fa
+        assertEquals("Si♭", acemEst.scaleLabels[3])
+    }
+
+    @Test
     fun allMakams_haveValidOverlappingCesniSegmentsCoveringEightNotes() {
+        assertEquals("Expected 16 core Turkish makams", 16, com.example.audio.TurkishMakams.CORE.size)
         for (makam in com.example.audio.TurkishMakams.CORE) {
             assertEquals("Lower çeşni must start at karar (0) for ${makam.id}", 0, makam.lowerCesni.startIndex)
             assertEquals("Upper çeşni must end at octave (7) for ${makam.id}", 7, makam.upperCesni.endIndexInclusive)
